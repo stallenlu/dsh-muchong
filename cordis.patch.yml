@@ -1,0 +1,4 @@
+# dsh bundle patch: 把 dsh-muchong 注册进 profile 的插件树
+- insert:
+    - id: muchong
+      name: dsh-muchong
