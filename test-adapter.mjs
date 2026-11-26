@@ -1,0 +1,157 @@
+// Parsing layer tests: pure functions from decoded HTML to structure.
+// Run: node test-adapter.mjs   (offline; string literals only)
+import assert from 'node:assert/strict';
+
+const A = await import('./lib/adapter.mjs');
+
+// ── fixtures ────────────────────────────────────────────────────────────────
+const CHECKIN_PENDING = `<html><body>
+<form id="creditform" action="memcp.php?action=getcredit" method="post">
+  <input type="hidden" name="formhash" value="FORMHASH123">
+</form>
+<p>点击拆红包，领取今日积分</p>
+</body></html>`;
+
+const CHECKIN_DONE = `<html><body>
+<input type="hidden" name="formhash" value="FORMHASH123">
+<p>已连续 3 天领取，明天继续</p>
+<p>金币: 128</p>
+</body></html>`;
+
+const HELP_FORM = `<html><body>
+<form id="postform" action="post.php?action=newthread&fid=158" method="post">
+  <input type="hidden" name="formhash" value="FORMHASH123">
+  <input type="hidden" name="posttime" value="1700000000">
+  <input type="hidden" name="fid" value="158">
+  <input type="text" name="subject" value="">
+</form></body></html>`;
+
+const HELP_FORM_NOFORMHASH = `<html><body>
+<form action="post.php?action=newthread&fid=158" method="post">
+  <input type="hidden" name="posttime" value="1700000000">
+</form></body></html>`;
+
+const REPLY_PAGE = `<html><body>
+<div id="threadtitle">求文献：某某论文</div>
+<div class="post">
+  <div class="authi"><a href="space-uid-1.html">alice</a></div>
+  <div class="t_f">第一篇回复</div>
+</div>
+<div class="post">
+  <div class="authi"><a href="space-uid-2.html">bob</a></div>
+  <div class="t_f">附件见下</div>
+  <a href="forum.php?mod=attachment&aid=abc%2B1">paper.pdf</a> (1.2 MB)
+</div>
+</body></html>`;
+
+const LOGGED_OUT = `<html><body><form action="logging.php?action=login">
+<input type="text" name="username"><input type="password" name="password">
+</form><p>请先登录</p></body></html>`;
+
+const LOGGED_IN = `<html><body><div id="um"><a href="space-uid-9.html">zhangsan</a></div>
+<p>欢迎回来</p></body></html>`;
+
+const CLOSE_PAGE = `<html><body>
+<form action="post.php?action=edit&tid=123" method="post">
+  <input type="hidden" name="formhash" value="FORMHASH123">
+  <input type="hidden" name="close" value="1">
+</form></body></html>`;
+
+// ── BOARD / URL guards (guardrail ①) ────────────────────────────────────────
+assert.equal(A.BOARD.helpFid, 158);
+assert.equal(A.BOARD.helpPath, 'f-158-1');
+assert.equal(A.isHelpBoardUrl('https://muchong.com/f-158-1'), true);
+assert.equal(A.isHelpBoardUrl('https://muchong.com/bbs/f-158-1'), true);
+assert.equal(A.isHelpBoardUrl('https://muchong.com/forum.php?mod=forumdisplay&fid=158'), true);
+assert.equal(A.isHelpBoardUrl('https://muchong.com/f-159-1'), false, 'other boards are rejected');
+assert.equal(A.isHelpBoardUrl('https://muchong.com.evil.com/f-158-1'), false, 'look-alike host rejected');
+assert.equal(A.isHelpBoardUrl('https://notmuchong.com/f-158-1'), false);
+assert.equal(A.isHelpBoardUrl('http://muchong.com/f-158-1'), false, 'plain http rejected');
+
+// ── formhash ────────────────────────────────────────────────────────────────
+assert.equal(A.extractFormhash(CHECKIN_PENDING), 'FORMHASH123', 'formhash by name= works');
+assert.equal(A.extractFormhash('<input id="formhash" value="X9">'), 'X9', 'formhash by id= works');
+assert.equal(A.extractFormhash('<html>nothing here</html>'), null);
+
+// ── check-in state ─────────────────────────────────────────────────────────
+{
+  const s = A.parseCheckinState(CHECKIN_PENDING);
+  assert.equal(s.checked, false);
+  assert.equal(s.formhash, 'FORMHASH123');
+}
+{
+  const s = A.parseCheckinState(CHECKIN_DONE);
+  assert.equal(s.checked, true);
+  assert.equal(s.streakDays, 3);
+  assert.ok(s.quotaText && s.quotaText.includes('128'), 'quota text carries the number, got: ' + s.quotaText);
+}
+
+// ── login state ────────────────────────────────────────────────────────────
+assert.equal(A.parseLoginState(LOGGED_OUT).loggedIn, false);
+assert.equal(A.parseLoginState(LOGGED_IN).loggedIn, true);
+assert.equal(A.parseLoginState(LOGGED_IN).username, 'zhangsan');
+
+// ── help form ──────────────────────────────────────────────────────────────
+{
+  const f = A.parseHelpForm(HELP_FORM);
+  assert.ok(f.action.includes('post.php'), 'action parsed, got: ' + f.action);
+  const names = f.fields.map((x) => x.name);
+  assert.deepEqual(names.sort(), ['fid', 'formhash', 'posttime']);
+  assert.deepEqual(f.missing, []);
+  assert.equal(f.fields.find((x) => x.name === 'formhash').value, 'FORMHASH123');
+}
+{
+  const f = A.parseHelpForm(HELP_FORM_NOFORMHASH);
+  assert.ok(f.missing.includes('formhash'), 'missing formhash is reported, got: ' + JSON.stringify(f.missing));
+}
+assert.equal(A.parseHelpForm('<html></html>').action, null);
+
+// ── reply list + attachments ───────────────────────────────────────────────
+{
+  const r = A.parseReplyList(REPLY_PAGE);
+  assert.equal(r.replies.length, 2);
+  assert.equal(r.replies[0].author, 'alice');
+  assert.equal(r.replies[1].text, '附件见下');
+  assert.equal(r.replies[1].attachments.length, 1);
+  assert.equal(r.replies[1].attachments[0].aid, 'abc+1', 'URL-encoded aid is decoded');
+  assert.equal(r.replies[1].attachments[0].name, 'paper.pdf');
+  assert.equal(r.replies[0].attachments.length, 0);
+}
+assert.deepEqual(A.parseReplyList('<html></html>').replies, []);
+
+// ── close entry ────────────────────────────────────────────────────────────
+{
+  const c = A.parseCloseEntry(CLOSE_PAGE);
+  assert.ok(c.closeForm, 'close form found');
+  assert.ok(c.closeForm.action.includes('post.php'));
+  assert.equal(c.closeForm.fields.find((x) => x.name === 'close').value, '1');
+  assert.equal(c.adoptUrl, null);
+}
+{
+  const c = A.parseCloseEntry('<a href="forum.php?mod=misc&action=adopt&tid=1">采纳最佳答案</a>');
+  assert.ok(c.adoptUrl && c.adoptUrl.includes('adopt'), 'adopt entry parsed');
+  assert.equal(c.closeForm, null);
+}
+{
+  const c = A.parseCloseEntry('<html><p>nothing to close</p></html>');
+  assert.equal(c.closeForm, null);
+  assert.equal(c.adoptUrl, null);
+  assert.equal(typeof c.note, 'string');
+}
+
+// ── thread id ──────────────────────────────────────────────────────────────
+assert.equal(A.threadIdOf('https://muchong.com/t-15060481-1'), '15060481');
+assert.equal(A.threadIdOf('https://muchong.com/bbs/viewthread.php?tid=15060481'), '15060481');
+assert.equal(A.threadIdOf('https://muchong.com/f-158-1'), null);
+
+// Parsers never throw on junk.
+for (const junk of ['', '<html>', 'null', '\u0000\u0001', '<form']) {
+  A.extractFormhash(junk);
+  A.parseCheckinState(junk);
+  A.parseLoginState(junk);
+  A.parseHelpForm(junk);
+  A.parseReplyList(junk);
+  A.parseCloseEntry(junk);
+}
+
+console.log('ok test-adapter');
