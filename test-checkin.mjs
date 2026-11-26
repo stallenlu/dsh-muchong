@@ -25,11 +25,17 @@ const CREDIT_FORM = '<form action="memcp.php?action=getcredit" method="post">'
   + '<label><input type="radio" name="getmode" value="2">每日冒险型红包（会扣 4 个金币）</label>'
   + '<button type="submit" name="creditsubmit" value="1">领取红包</button>'
   + '</form>';
+// The same form with nothing pre-selected: acting would mean choosing a packet
+// for the user, and one of the choices costs 4 coins. So: refuse.
+const NO_PRESELECT = '<html><body>' + UM
+  + CREDIT_FORM.split(' checked="checked"').join('')
+  + '<span>金币 128</span></body></html>';
 const UNCLAIMED = '<html><body>' + UM + CREDIT_FORM + '<span>金币 128</span></body></html>';
 const CLAIMED = '<html><body>' + UM + '<span>已连续 3 天领取，金币 158</span></body></html>';
 
 let posts = 0;
 let claimedToday = false; // flips the fixture between "can claim" and "already claimed"
+let noPreselect = false; // serves the same form with no radio pre-selected
 const seen = [];
 const server = createServer((req, res) => {
   let body = '';
@@ -39,7 +45,7 @@ const server = createServer((req, res) => {
     seen.push({ method: req.method, url: req.url, body, cookie: req.headers.cookie });
     const claimed = claimedToday || (req.method === 'POST' && body.includes('creditsubmit=1'));
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(claimed ? CLAIMED : UNCLAIMED);
+    res.end(claimed ? CLAIMED : noPreselect ? NO_PRESELECT : UNCLAIMED);
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -159,6 +165,26 @@ try {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-nocookie-'));
     const st = await C.status(dir, { base });
     assert.equal(st.pendingHelp, 0);
+  }
+
+  // ── no pre-selected packet: refuse, and submit NOTHING ─────────────────
+  // Choosing a packet on the user's behalf can spend 4 of their coins, so an
+  // un-pre-selected form is a hard stop, not a default.
+  {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-nopick-'));
+    await Store.saveCookie(dir, COOKIE);
+    noPreselect = true;
+    const before = posts;
+    try {
+      const result = await C.checkin(dir, { base });
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 'failed');
+      assert.match(result.message, /预选/);
+      assert.equal(posts - before, 1, 'only the read happens');
+      assert.equal(seen[before].method, 'GET');
+    } finally {
+      noPreselect = false;
+    }
   }
 
   // ── a broken site degrades to failed, not a crash ──────────────────────
