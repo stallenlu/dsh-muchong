@@ -120,6 +120,28 @@ try {
     assert.match(st.message, /还没领取/);
   }
 
+  // ── a stuck pending post is visible in the status, not silent ───────────
+  // A post recorded without a tid is never tracked until it is confirmed, so
+  // the count is the only thing that tells the user it exists.
+  {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-pending-'));
+    await Store.saveCookie(dir, COOKIE);
+    await Store.writeState(dir, { published: [
+      { hash: 'a', title: '已确认', tid: '1', pending: false },
+      { hash: 'b', title: '待确认一', pending: true },
+      { hash: 'c', title: '待确认二', pending: true },
+    ] });
+    const st = await C.status(dir, { base });
+    assert.equal(st.pendingHelp, 2, 'both unconfirmed posts are counted');
+  }
+
+  // ── no cookie: the count is still a number, never undefined ─────────────
+  {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-nocookie-'));
+    const st = await C.status(dir, { base });
+    assert.equal(st.pendingHelp, 0);
+  }
+
   // ── a broken site degrades to failed, not a crash ──────────────────────
   {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-broken-'));

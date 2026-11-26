@@ -24,10 +24,19 @@ const RESULT_PAGE = '<html><body>' + UM + '<div>发表成功，正在转到主�
 
 let gets = 0;
 let posts = 0;
+let threadGets = 0;
 const postedBodies = [];
 let mode = 'ok'; // ok | brokenForm | wrongBoard
 let resultPage = null; // an override for the post-submit page
 let listPage = null; // an override for the board listing
+let redirectAway = false; // the board listing lands on a notice page instead
+let threadAuthor = 'zhangsan'; // who opened /t-<tid>-1
+let postDelay = 0; // ms the submission hangs before answering
+function threadPage(author) {
+  return '<html><body>' + UM + '<div id="threadtitle">某帖</div>'
+    + '<div class="post" id="post_1"><div class="authi"><a href="space-uid-1">' + author + '</a></div>'
+    + '<div class="t_f">正文</div></div></body></html>';
+}
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let body = '';
@@ -37,7 +46,9 @@ const server = createServer((req, res) => {
     if (req.method === 'POST') {
       posts += 1;
       postedBodies.push(body);
-      return send(resultPage || RESULT_PAGE);
+      const page = resultPage || RESULT_PAGE;
+      if (postDelay) return setTimeout(() => send(page), postDelay);
+      return send(page);
     }
     gets += 1;
     if (url.pathname === '/forum.php' && url.searchParams.get('action') === 'newthread') {
@@ -45,7 +56,15 @@ const server = createServer((req, res) => {
       if (mode === 'wrongBoard') return send(formPage('forum.php?mod=post&action=newthread&fid=159&topicsubmit=yes', true));
       return send(formPage('forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes', true));
     }
-    if (url.pathname === '/f-158-1') return send(listPage || ('<html><body>' + UM + '<h1>文献求助</h1></body></html>'));
+    if (url.pathname === '/f-158-1') {
+      if (redirectAway) { res.writeHead(302, { location: '/notice.php' }); res.end(''); return; }
+      return send(listPage || ('<html><body>' + UM + '<h1>文献求助</h1></body></html>'));
+    }
+    if (/^\/t-\d+-1$/.test(url.pathname)) {
+      threadGets += 1;
+      return send(threadPage(threadAuthor));
+    }
+    if (url.pathname === '/notice.php') return send('<html><body>' + UM + '<h1>论坛公告</h1></body></html>');
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('nope');
   });
@@ -150,6 +169,107 @@ try {
     assert.equal(after.published[0].pending, false);
     assert.equal(after.published[0].hash, row.hash, 'the duplicate guard key survives');
     listPage = null;
+  }
+
+  // ── backfill must not bind a stranger's thread ─────────────────────────
+  // Exact-title + unique is only proof while *your* thread is visible. The
+  // thread page's opening author is the check that actually holds.
+  {
+    const dir = await freshDir('help-backfill-owner');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    resultPage = '<html><body>' + UM + '<div>发表成功</div></body></html>';
+    try { await H.publishHelp(dir, { title: TITLE, body: BODY }, { base }); } finally { resultPage = null; }
+    const draft = H.draftHelp({ title: TITLE, body: BODY });
+    listPage = '<html><body>' + UM + '<a href="t-15060999-1-1.html">' + draft.title + '</a></body></html>';
+    threadAuthor = 'lisi';
+    try {
+      const filled = await H.backfillPending(dir, { base });
+      assert.equal(filled.resolved.length, 0, 'a stranger\'s identically titled thread is not adopted');
+      assert.equal(filled.status, 'not_found_yet');
+      const row = (await Store.readState(dir)).published[0];
+      assert.equal(row.tid, undefined, 'no tid is written without checking the opener');
+      assert.equal(row.pending, true);
+    } finally { threadAuthor = 'zhangsan'; listPage = null; }
+  }
+
+  // ── the listing that is not the board yields nothing ────────────────────
+  // diagnose refuses a notice page; backfill must apply the same rule, else a
+  // redirect into a page with a 'latest threads' sidebar is parsed for titles.
+  {
+    const dir = await freshDir('help-backfill-offboard');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    resultPage = '<html><body>' + UM + '<div>发表成功</div></body></html>';
+    try { await H.publishHelp(dir, { title: TITLE, body: BODY }, { base }); } finally { resultPage = null; }
+    redirectAway = true;
+    const before = threadGets;
+    try {
+      const filled = await H.backfillPending(dir, { base });
+      assert.equal(filled.resolved.length, 0, 'off-board content is not matched');
+      assert.equal(filled.status, 'site_changed', 'a redirect off the board is refused, not silently missed');
+      assert.match(filled.message, /文献求助版/);
+      assert.equal(threadGets, before, 'no candidate thread is even fetched');
+    } finally { redirectAway = false; }
+  }
+
+  // ── two threads sharing the title: refuse to guess ──────────────────────
+  {
+    const dir = await freshDir('help-backfill-ambiguous');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    resultPage = '<html><body>' + UM + '<div>发表成功</div></body></html>';
+    try { await H.publishHelp(dir, { title: TITLE, body: BODY }, { base }); } finally { resultPage = null; }
+    const draft = H.draftHelp({ title: TITLE, body: BODY });
+    listPage = '<html><body>' + UM
+      + '<a href="t-15060481-1-1.html">' + draft.title + '</a>'
+      + '<a href="t-15060482-1-1.html">' + draft.title + '</a></body></html>';
+    try {
+      const filled = await H.backfillPending(dir, { base });
+      assert.equal(filled.resolved.length, 0, 'a duplicated title is not a unique match');
+      assert.equal((await Store.readState(dir)).published[0].tid, undefined);
+    } finally { listPage = null; }
+  }
+
+  // ── a pending row without a hash is never emitted into the schema ───────
+  {
+    const dir = await freshDir('help-backfill-nohash');
+    await Store.writeState(dir, {
+      diagnosedAt: Date.now(),
+      contract: { self: { username: 'zhangsan' } },
+      published: [{ title: H.draftHelp({ title: TITLE, body: BODY }).title, pending: true, at: Date.now() }],
+    });
+    const draft = H.draftHelp({ title: TITLE, body: BODY });
+    listPage = '<html><body>' + UM + '<a href="t-15060481-1-1.html">' + draft.title + '</a></body></html>';
+    try {
+      const filled = await H.backfillPending(dir, { base });
+      for (const item of filled.resolved) {
+        assert.equal(typeof item.hash, 'string', 'every emitted row carries a hash');
+        assert.ok(item.hash.length > 0, 'the hash is not empty');
+      }
+    } finally { listPage = null; }
+  }
+
+  // ── a publish landing during a backfill keeps both rows ─────────────────
+  // Both paths are read-modify-write around an await; without a single
+  // serialised mutation one of the two appends is overwritten and its hash
+  // vanishes — at which point a retry posts a twin.
+  {
+    const dir = await freshDir('help-race');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    resultPage = '<html><body>' + UM + '<div>发表成功</div></body></html>';
+    try { await H.publishHelp(dir, { title: TITLE, body: BODY }, { base }); } finally { resultPage = null; }
+    const draft = H.draftHelp({ title: TITLE, body: BODY });
+    listPage = '<html><body>' + UM + '<a href="t-15060481-1-1.html">' + draft.title + '</a></body></html>';
+    postDelay = 80;
+    try {
+      const filling = H.backfillPending(dir, { base });
+      const publishing = H.publishHelp(dir, { title: '求另一篇完全不同的文献', body: BODY + '（第二篇，内容不同）' }, { base });
+      await Promise.all([filling, publishing]);
+    } finally { listPage = null; postDelay = 0; }
+    const state = await Store.readState(dir);
+    assert.equal(state.published.length, 2, 'the backfill and the publish both survive');
+    const backfilled = state.published.find((x) => x.pending === false);
+    assert.ok(backfilled, 'the resolved row kept its binding');
+    assert.equal(backfilled.tid, '15060481');
+    assert.equal(new Set(state.published.map((x) => x.hash)).size, 2, 'both hashes survive, so neither retry is possible');
   }
 
   // ── same content again: duplicate, ZERO new requests ──────────────────

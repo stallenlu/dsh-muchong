@@ -146,4 +146,30 @@ assert.ok(!cipher.toString('latin1').includes('uchome_auth'), 'ciphertext must n
   }
 }
 
+
+// ── mutateState: the read happens inside the write chain ───────────────────
+// A read-modify-write that reads before awaiting (backfill's GET, publish's
+// POST) can overwrite a row written meanwhile — losing the hash the duplicate
+// guard depends on. mutateState reads inside the chain so both appends land.
+{
+  const d4 = await mkdtemp(join(tmpdir(), 'dsh-muchong-mutate-'));
+  await S.writeState(d4, { published: [{ hash: 'a', tid: '1' }] });
+  const slow = S.mutateState(d4, async (cur) => {
+    await new Promise((r) => setTimeout(r, 60));
+    return { published: [...cur.published, { hash: 'b', tid: '2' }] };
+  });
+  const fast = S.mutateState(d4, async (cur) => {
+    return { published: [...cur.published, { hash: 'c', tid: '3' }] };
+  });
+  await Promise.all([slow, fast]);
+  const after = await S.readState(d4);
+  assert.deepEqual(after.published.map((p) => p.hash).sort(), ['a', 'b', 'c'], 'neither concurrent append is lost');
+
+  // A patch returned from mutateState still shallow-merges untouched keys.
+  await S.mutateState(d4, () => ({ lastTick: { at: 9 } }));
+  const kept = await S.readState(d4);
+  assert.equal(kept.lastTick.at, 9);
+  assert.equal(kept.published.length, 3, 'mutating one key leaves the others alone');
+}
+
 console.log('ok test-store');
