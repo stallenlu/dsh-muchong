@@ -1,0 +1,121 @@
+// Local private state: encrypted cookie at rest and the dedupe ledger.
+// Run: node test-store.mjs   (offline; mkdtemp only)
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const S = await import('./lib/store.mjs');
+
+const COOKIE = 'uchome_auth=TESTONLYDEADBEEF; uchome_sid=TESTONLYSID';
+const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-store-'));
+
+// ── cookie round-trip + at-rest hygiene (Review Focus 1) ────────────────────
+const saved = await S.saveCookie(dir, COOKIE);
+assert.equal(typeof saved.fingerprint, 'string');
+assert.equal(saved.fingerprint.length, 8);
+assert.equal(typeof saved.savedAt, 'number');
+
+assert.equal(await S.loadCookie(dir), COOKIE);
+
+const keyStat = await stat(join(dir, 'cookie.key'));
+// NTFS has no POSIX permission bits: asked-for 0600 surfaces as 0666 on Windows,
+// so the mode assertion only runs where the platform can actually honour it.
+if (process.platform !== 'win32') {
+  assert.equal(keyStat.mode & 0o777, 0o600, 'the key file must be 0600, got ' + (keyStat.mode & 0o777).toString(8));
+}
+assert.equal(keyStat.size, 32, 'key is 32 random bytes');
+
+const cipher = await readFile(join(dir, 'cookie.bin'));
+assert.ok(!cipher.toString('latin1').includes('TESTONLYDEADBEEF'), 'ciphertext must not contain the cookie');
+assert.ok(!cipher.toString('latin1').includes('uchome_auth'), 'ciphertext must not contain a cookie name');
+
+// ── corrupt ciphertext degrades to null and gets quarantined ───────────────
+{
+  const bad = await mkdtemp(join(tmpdir(), 'dsh-muchong-corrupt-'));
+  await S.saveCookie(bad, COOKIE);
+  const bytes = await readFile(join(bad, 'cookie.bin'));
+  bytes[bytes.length - 1] ^= 0xff;
+  await writeFile(join(bad, 'cookie.bin'), bytes);
+  assert.equal(await S.loadCookie(bad), null, 'tampered ciphertext must not decrypt');
+  const names = await readdir(bad);
+  assert.ok(names.includes('cookie.bin.corrupt'), 'tampered file is renamed aside, got: ' + names.join(','));
+  assert.ok(!names.includes('cookie.bin'), 'the broken ciphertext is moved away');
+}
+
+// ── clearCookie keeps the key ──────────────────────────────────────────────
+{
+  const d2 = await mkdtemp(join(tmpdir(), 'dsh-muchong-clear-'));
+  await S.saveCookie(d2, COOKIE);
+  await S.clearCookie(d2);
+  assert.equal(await S.loadCookie(d2), null);
+  const names = await readdir(d2);
+  assert.ok(names.includes('cookie.key'), 'the key survives clearCookie');
+  assert.ok(!names.includes('cookie.bin'));
+}
+
+// ── fingerprint: short, stable, not a cookie substring ─────────────────────
+{
+  const fp1 = S.cookieFingerprint(COOKIE);
+  const fp2 = S.cookieFingerprint(COOKIE);
+  assert.equal(fp1, fp2, 'fingerprint is stable');
+  assert.equal(fp1.length, 8);
+  assert.ok(!COOKIE.includes(fp1), 'fingerprint must not be a slice of the cookie');
+  assert.notEqual(S.cookieFingerprint(COOKIE + ';x=1'), fp1, 'different cookies get different fingerprints');
+}
+
+// ── ledger: defaults, shallow merge, atomic write ──────────────────────────
+{
+  const d3 = await mkdtemp(join(tmpdir(), 'dsh-muchong-state-'));
+  const empty = await S.readState(d3);
+  assert.deepEqual(empty.published, []);
+  assert.deepEqual(empty.downloaded, []);
+  assert.deepEqual(empty.closed, []);
+  assert.equal(empty.diagnosedAt, null);
+
+  await S.writeState(d3, { diagnosedAt: 111, contract: { self: { username: 'zhangsan' } } });
+  await S.writeState(d3, { settings: { pollMinutes: 15 } });
+  const merged = await S.readState(d3);
+  assert.equal(merged.diagnosedAt, 111, 'shallow merge keeps earlier keys');
+  assert.equal(merged.contract.self.username, 'zhangsan');
+  assert.equal(merged.settings.pollMinutes, 15);
+
+  const raw = await readFile(join(d3, 'state.json'), 'utf8');
+  assert.doesNotThrow(() => JSON.parse(raw), 'state.json is valid JSON');
+  const names = await readdir(d3);
+  assert.ok(!names.some((n) => n.endsWith('.tmp')), 'no temp file left behind, got: ' + names.join(','));
+
+  // Concurrent writes must leave a parseable file.
+  await Promise.all([
+    S.writeState(d3, { closed: [{ tid: '1' }] }),
+    S.writeState(d3, { lastTick: { at: 1 } }),
+    S.writeState(d3, { published: [{ tid: '2' }] }),
+  ]);
+  const after = JSON.parse(await readFile(join(d3, 'state.json'), 'utf8'));
+  assert.equal(typeof after, 'object');
+  assert.ok(Array.isArray(after.published));
+}
+
+// ── content hash: 16 hex chars, stable, normalises whitespace ─────────────
+{
+  const h1 = S.contentHash('求文献：某论文', '正文内容内容内容');
+  assert.equal(h1.length, 16);
+  assert.equal(h1, S.contentHash('求文献：某论文', '正文内容内容内容'));
+  assert.equal(h1, S.contentHash('  求文献：某论文 ', '正文内容内容内容\n'), 'whitespace is normalised');
+  assert.notEqual(h1, S.contentHash('求文献：另一篇', '正文内容内容内容'));
+}
+
+// ── resolveDataDir honours DSH_HOME ────────────────────────────────────────
+{
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = dir;
+  try {
+    assert.equal(S.resolveDataDir(''), join(dir, 'muchong'));
+    assert.equal(S.resolveDataDir('/custom/path'), '/custom/path');
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+  }
+}
+
+console.log('ok test-store');
