@@ -141,6 +141,8 @@ assert.deepEqual(A.parseReplyList('<html></html>').replies, []);
 
 // ── thread id ──────────────────────────────────────────────────────────────
 assert.equal(A.threadIdOf('https://muchong.com/t-15060481-1'), '15060481');
+assert.equal(A.threadIdOf('t-15060481-1-1.html'), '15060481', 'relative Discuz links resolve too');
+assert.equal(A.threadIdOf('https://muchong.com/t-15060481.html'), '15060481');
 assert.equal(A.threadIdOf('https://muchong.com/bbs/viewthread.php?tid=15060481'), '15060481');
 assert.equal(A.threadIdOf('https://muchong.com/f-158-1'), null);
 
