@@ -65,6 +65,7 @@ window.__ModuleLoader__.load({
       unofficial: "非官方插件，与站点运营方无关",
       footer: "只作用于本人账号与本人求助帖；不刷应助、不回帖、不转金币。",
       needCookie: "请先导入 Cookie。",
+      unsaved: "已粘贴但还没保存：点一下「保存」才会生效。",
       saved: "已保存。",
       cleared: "已清除本机保存的 Cookie。",
       checkinDone: "已处理。",
@@ -102,6 +103,7 @@ window.__ModuleLoader__.load({
       unofficial: "Unofficial plugin, not affiliated with the site operator",
       footer: "Only your own account and your own request thread: no answer farming, no replies, no credit transfer.",
       needCookie: "Import the cookie first.",
+      unsaved: "Pasted but not saved yet: press Save.",
       saved: "Saved.",
       cleared: "The saved cookie has been removed.",
       checkinDone: "Done.",
@@ -389,6 +391,8 @@ body, .dsm-root {
 
       const s = status || {};
       const loggedIn = s.loggedIn === true;
+      // 没有 Cookie 时这几个按钮只可能换来一条红字：直接置灰，别让用户白点。
+      const hasCookie = Boolean(s.fingerprint);
       const badgeClass = loggedIn ? "dsm-badge dsm-badge-ok" : "dsm-badge dsm-badge-warn";
       const sections = (diag && diag.sections) || [];
       const diagOk = diag ? diag.ok === true : false;
@@ -443,6 +447,9 @@ body, .dsm-root {
               h("button", { className: "dsm-btn", onClick: clearCookie, disabled: busy === "cookie" }, t.clear),
               h("button", { className: "dsm-btn", onClick: () => loadStatus(true), disabled: busy === "status" }, t.refresh),
             ),
+            cookieText.trim() && !hasCookie
+              ? h("p", { className: "dsm-hint dsm-mark-warn" }, t.unsaved)
+              : null,
             h("p", { className: "dsm-hint" }, t.accountHint),
           ),
 
@@ -465,7 +472,11 @@ body, .dsm-root {
             h(
               "div",
               { className: "dsm-row" },
-              h("button", { className: "dsm-btn dsm-btn-primary", onClick: runCheckin, disabled: busy === "checkin" }, t.checkinNow),
+              h(
+                "button",
+                { className: "dsm-btn dsm-btn-primary", onClick: runCheckin, disabled: busy === "checkin" || !hasCookie },
+                t.checkinNow,
+              ),
             ),
             h("p", { className: "dsm-hint" }, t.pollLabel),
             h(
@@ -502,7 +513,11 @@ body, .dsm-root {
             h(
               "div",
               { className: "dsm-row" },
-              h("button", { className: "dsm-btn dsm-btn-primary", onClick: runDiagnose, disabled: busy === "diag" }, t.diagRun),
+              h(
+                "button",
+                { className: "dsm-btn dsm-btn-primary", onClick: runDiagnose, disabled: busy === "diag" || !hasCookie },
+                t.diagRun,
+              ),
               h("button", { className: "dsm-btn", onClick: copyDiag, disabled: !diag }, t.diagCopy),
             ),
             sections.length

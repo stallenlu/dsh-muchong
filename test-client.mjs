@@ -83,6 +83,29 @@ assert.ok(sidebar, 'a sidebar entry is registered');
 const tree = main.component({});
 assert.ok(tree && typeof tree === 'object');
 
+// ── with no cookie stored, the actions that could only fail are disabled ──
+// The registration returns a component wrapper; call it to get the panel node,
+// then the panel element itself. Status is still null here, which is exactly
+// the state in which a click used to answer with a red "no cookie" error.
+{
+  const panel = tree.type(tree.props); // MuchongPanel({ dict })
+  const flat = [];
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    flat.push(node);
+    (node.children || []).forEach(walk);
+  };
+  walk(panel);
+  for (const label of ['立即领取积分', '运行结构诊断']) {
+    const btn = flat.find((n) => n.type === 'button' && (n.children || []).includes(label));
+    assert.ok(btn, 'the panel offers the "' + label + '" button');
+    assert.equal(btn.props.disabled, true, '"' + label + '" is disabled until a cookie is imported');
+  }
+  const save = flat.find((n) => n.type === 'button' && (n.children || []).includes('保存'));
+  assert.equal(save.props.disabled, false, 'saving the cookie stays available');
+}
+
 // ── locale files exist and carry the same keys ───────────────────────────
 const zh = JSON.parse(await readFile(new URL('./locale/zh.json', import.meta.url), 'utf8'));
 const en = JSON.parse(await readFile(new URL('./locale/en.json', import.meta.url), 'utf8'));
