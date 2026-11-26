@@ -83,10 +83,11 @@
 ## 6. spike 发现（2026-11-26，仅只读公开请求）
 
 - 登录页 `https://muchong.com/bbs/logging.php?action=login` 返回 200，GBK；表单里有 `<input type="hidden" name="formhash" value="...">` 与 `name="username"`、密码字段——登录需要 formhash，但第一步不做登录自动化。
-- 签到流程（来自 toulanboy/scripts 的 muchong.js，已读全文）：
-  1. POST `https://mapi.xmcimg.com/bbs/memcp.php` body `action=getcredit&_tpl=app&target=1`，带用户 Cookie；
-  2. 从返回正则 `id="formhash" value="(.*?)"` 取 formhash；含「点击拆红包」→ 未签，可继续；含「已连续」→ 已签，直接返回；
-  3. 签到 POST `...memcp.php?action=getcredit` body `getmode=1&creditsubmit=1&formhash=<上步值>`。
+- 签到流程（来自 toulanboy/scripts 的 muchong.js，已读全文；2026-11-27 用真实浏览器会话复核后修正）：
+  1. 原脚本 POST `https://mapi.xmcimg.com/bbs/memcp.php` body `action=getcredit&_tpl=app&target=1`——那是 **App 模板端点**，浏览器 Cookie 按域名隔离、根本到不了 mapi。真实网页版签到页是 `https://muchong.com/bbs/memcp.php?action=getcredit`，服务端渲染一个表单，无任何 XHR（2026-11-27 用户实机截图 + DevTools 取证）。
+  2. 读该页，取表单里 type=hidden 的字段（含 formhash、handlekey）与**页面自己预选**的那个红包单选；「每日冒险型红包（会扣 4 个金币）」必须原样避开，页面没预选就拒绝提交（不能替用户花钱）。
+  3. 把上一步读到的 hidden 字段 + 预选项 + 提交按钮按页面顺序 POST 回表单 action，只发一次。判「今天已领」用「页面上还有可提交的领取表单吗」，文案只作兜底。
+  - 记下踩过的坑：未领取页正文有「连续6天领取红包后…」这种解释周期长度的散文，正则 `连续\s*(\d+)\s*天` 会把它当成连续天数，必须只认「已连续 N 天」。
 - 匿名（无 Cookie）请求签到接口返回首页 HTML 壳——确认接口强依赖登录态，不能用匿名请求探测签到结果。
 - 求助版块 `https://muchong.com/f-158-1` 匿名返回通用页面壳，无 formhash、无帖子列表——帖子结构需在登录态下解析。
 - web_fetch 已正确解码 GBK（中文标题正常）；实际实现仍显式用 `TextDecoder('gbk')`。

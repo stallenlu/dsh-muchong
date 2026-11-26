@@ -24,8 +24,14 @@ let creditReads = 0;
 let creditClaims = 0;
 let creditClaimed = false;
 
-const UNCHECKED_PAGE = '<html><body>' + UM + '<input type="hidden" id="formhash" value="fh-checkin">'
-  + '<a id="credit">点击拆红包</a><span>金币 128</span></body></html>';
+// The desktop red-packet page: a server-rendered form with its options already
+// pre-selected (the 冒险型 one would cost the user coins).
+const UNCHECKED_PAGE = '<html><body>' + UM + '<form action="memcp.php?action=getcredit" method="post">'
+  + '<input type="hidden" name="formhash" value="fh-checkin">'
+  + '<label><input type="radio" name="getmode" value="1" checked="checked">每日稳赚型红包</label>'
+  + '<label><input type="radio" name="getmode" value="2">每日冒险型红包</label>'
+  + '<button type="submit" name="creditsubmit" value="1">领取红包</button></form>'
+  + '<span>金币 128</span></body></html>';
 const CHECKED_PAGE = '<html><body>' + UM + '<span>已连续 3 天领取</span><span>金币 158</span></body></html>';
 
 function threadPage() {
@@ -55,9 +61,8 @@ const server = createServer(function (req, res) {
       return;
     }
     if (url.pathname === '/bbs/memcp.php') {
-      // Both the read and the claim are form POSTs to the same endpoint:
-      // action=getcredit reads the panel, creditsubmit=1 claims the credit.
-      const claiming = /creditsubmit=1/.test(body);
+      // The panel is a GET of the page; the claim is the POST of its form.
+      const claiming = req.method === 'POST' && /creditsubmit=1/.test(body);
       if (claiming) {
         creditClaims += 1;
         creditClaimed = true;

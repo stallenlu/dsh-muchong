@@ -70,7 +70,7 @@ assert.equal(A.isHelpBoardPath('https://muchong.com/f-159-1'), false, 'other boa
 assert.equal(A.isHelpBoardPath('https://muchong.com/notice.php'), false, 'a notice page is not the board');
 assert.equal(A.isHelpBoardPath('not a url'), false);
 assert.equal(A.isSiteUrl('https://muchong.com/f-158-1'), true);
-assert.equal(A.isSiteUrl('https://mapi.xmcimg.com/bbs/memcp.php'), true);
+assert.equal(A.isSiteUrl('https://mapi.xmcimg.com/bbs/memcp.php'), false, 'the app template host is not a page we read');
 assert.equal(A.isSiteUrl('https://muchong.com.evil.com/f-158-1'), false, 'look-alike host rejected');
 assert.equal(A.isSiteUrl('https://notmuchong.com/f-158-1'), false);
 assert.equal(A.isSiteUrl('http://muchong.com/f-158-1'), false, 'plain http rejected');
@@ -180,4 +180,45 @@ for (const junk of ['', '<html>', 'null', '\u0000\u0001', '<form']) {
   assert.equal(s.formhash, 'REALHASH', 'the real form still yields its formhash');
 }
 
+// ── the real red-packet page (observed 2026-11-27) ─────────────────────────
+// The desktop claim is a plain server-rendered form on muchong.com: a hidden
+// formhash, a radio group where exactly one option is pre-selected (the safe
+// "每日稳赚型" packet) and a submit button. The adventure packet can cost the
+// user 4 coins, so the plugin submits only what the page itself selected.
+const CREDIT_REAL = `<html><body>
+<div>您上次领取红包是 31 天前</div>
+<form method="post" action="memcp.php?action=getcredit">
+  <input type="hidden" name="formhash" value="REALHASH">
+  <input type="hidden" name="handlekey" value="credit">
+  <label><input type="radio" name="getmode" value="4">客户端限时专享5个金币</label>
+  <label><input type="radio" name="getmode" value="1" checked="checked">每日稳赚型红包</label>
+  <label><input type="radio" name="getmode" value="2">每日冒险型红包</label>
+  <button type="submit" name="creditsubmit" value="1">领取红包</button>
+</form></body></html>`;
+
+{
+  const f = A.parseCreditForm(CREDIT_REAL);
+  assert.equal(f.found, true, 'the real page carries an actionable claim form');
+  assert.equal(f.action, 'memcp.php?action=getcredit');
+  assert.deepEqual(f.fields.map((x) => x.name), ['formhash', 'handlekey'], 'hidden fields keep page order');
+  assert.deepEqual(f.mode, { name: 'getmode', value: '1' }, 'only the option the page pre-selected is used');
+  assert.deepEqual(f.submit, { name: 'creditsubmit', value: '1' });
+}
+{
+  // No pre-selected option: refuse. Choosing for the user could cost 4 coins.
+  const noChecked = CREDIT_REAL.replace(' checked="checked"', '');
+  const f = A.parseCreditForm(noChecked);
+  assert.equal(f.mode, null, 'an unchecked radio group yields no mode');
+  assert.equal(f.found, false, 'and the form is not actionable');
+  assert.ok(f.note.length > 0, 'the refusal explains itself');
+}
+assert.equal(A.parseCreditForm('<html></html>').found, false);
+
+// ── the real page through the check-in state parser ─────────────────────────
+{
+  const s = A.parseCheckinState(CREDIT_REAL);
+  assert.equal(s.checked, false, 'an actionable form means the packet is still there');
+  assert.equal(s.creditForm.found, true);
+  assert.equal(s.quotaText, null, 'the prose "10个金币 的大礼包" is not a balance');
+}
 console.log('ok test-adapter');

@@ -13,7 +13,13 @@ const Store = await import('./lib/store.mjs');
 const COOKIE = 'uchome_auth=TESTONLYDEADBEEF; uchome_sid=TESTONLYSID';
 
 const UM = '<div id="um"><a href="home.php?mod=space-uid-42">zhangsan</a><a href="logging.php?action=logout">退出登录</a></div>';
-const CHECKIN_PAGE = '<html><body>' + UM + '<input type="hidden" id="formhash" value="fh-checkin"><a id="credit">点击拆红包</a><span>金币 128</span></body></html>';
+// The desktop red-packet page: server-rendered form, options pre-selected.
+const CHECKIN_PAGE = '<html><body>' + UM + '<form action="memcp.php?action=getcredit" method="post">'
+  + '<input type="hidden" name="formhash" value="fh-checkin">'
+  + '<label><input type="radio" name="getmode" value="1" checked="checked">每日稳赚型红包</label>'
+  + '<label><input type="radio" name="getmode" value="2">每日冒险型红包</label>'
+  + '<button type="submit" name="creditsubmit" value="1">领取红包</button></form>'
+  + '<span>金币 128</span></body></html>';
 const BOARD_PAGE = '<html><body>' + UM + '<h1>文献求助</h1><a href="t-15060481-1-1.html">求一篇论文</a></body></html>';
 const FORM_PAGE = '<html><body>' + UM + '<form action="forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes" method="post">'
   + '<input type="hidden" name="formhash" value="fh-post">'

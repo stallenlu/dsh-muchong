@@ -14,8 +14,18 @@ const Store = await import('./lib/store.mjs');
 const COOKIE = 'uchome_auth=TESTONLYDEADBEEF; uchome_sid=TESTONLYSID';
 
 const UM = '<div id="um"><a href="home.php?mod=space-uid-42">zhangsan</a><a href="logging.php?action=logout">退出登录</a></div>';
-const UNCLAIMED = '<html><body>' + UM + '<input type="hidden" id="formhash" value="fh-abc">'
-  + '<a id="credit">点击拆红包</a><span>金币 128</span></body></html>';
+// The desktop red-packet page the way it actually renders (2026-11-27): a
+// server-rendered form, its options pre-selected, a 冒险型 option that costs
+// coins sitting right next to the safe one.
+const CREDIT_FORM = '<form action="memcp.php?action=getcredit" method="post">'
+  + '<input type="hidden" name="formhash" value="fh-abc">'
+  + '<input type="hidden" name="handlekey" value="credit">'
+  + '<label><input type="radio" name="getmode" value="4">客户端限时专享5个金币</label>'
+  + '<label><input type="radio" name="getmode" value="1" checked="checked">每日稳赚型红包</label>'
+  + '<label><input type="radio" name="getmode" value="2">每日冒险型红包（会扣 4 个金币）</label>'
+  + '<button type="submit" name="creditsubmit" value="1">领取红包</button>'
+  + '</form>';
+const UNCLAIMED = '<html><body>' + UM + CREDIT_FORM + '<span>金币 128</span></body></html>';
 const CLAIMED = '<html><body>' + UM + '<span>已连续 3 天领取，金币 158</span></body></html>';
 
 let posts = 0;
@@ -27,7 +37,7 @@ const server = createServer((req, res) => {
   req.on('end', () => {
     posts += 1;
     seen.push({ method: req.method, url: req.url, body, cookie: req.headers.cookie });
-    const claimed = claimedToday || body.includes('creditsubmit=1');
+    const claimed = claimedToday || (req.method === 'POST' && body.includes('creditsubmit=1'));
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(claimed ? CLAIMED : UNCLAIMED);
   });
@@ -63,10 +73,17 @@ try {
     assert.equal(posts - before, 2, 'one read + one claim');
 
     const [read, claim] = seen.slice(before);
-    assert.equal(read.method, 'POST');
-    assert.match(read.url, /memcp\.php/);
-    assert.equal(read.body, 'action=getcredit&_tpl=app&target=1', 'the read uses the documented body');
-    assert.equal(claim.body, 'getmode=1&creditsubmit=1&formhash=fh-abc', 'the claim reuses the page formhash');
+    assert.equal(read.method, 'GET', 'the panel is a page you read, not a POST');
+    assert.match(read.url, /memcp\.php\?action=getcredit/);
+    assert.equal(read.body, '', 'a read sends no body');
+    assert.equal(claim.method, 'POST');
+    assert.match(claim.url, /memcp\.php/);
+    assert.equal(
+      claim.body,
+      'formhash=fh-abc&handlekey=credit&getmode=1&creditsubmit=1',
+      'the claim replays the page hidden fields, its pre-selected mode and its button',
+    );
+    assert.ok(!claim.body.includes('getmode=2'), 'the coin-costing option is never chosen');
     assert.ok(claim.cookie.includes('TESTONLYDEADBEEF'), 'the cookie is attached');
 
     assert.equal(result.streakDays, 3);
@@ -85,7 +102,8 @@ try {
     assert.equal(result.ok, true);
     assert.equal(result.status, 'already_checked');
     assert.equal(posts - before, 1, 'a claimed panel must not be claimed again');
-    assert.equal(seen[before].body, 'action=getcredit&_tpl=app&target=1');
+    assert.equal(seen[before].method, 'GET');
+    assert.match(seen[before].url, /action=getcredit/);
     assert.equal(result.streakDays, 3);
     claimedToday = false;
   }
@@ -104,7 +122,8 @@ try {
     assert.equal(st.fingerprint, Store.cookieFingerprint(COOKIE));
     assert.equal(st.fingerprint.length, 8);
     assert.equal(posts - before, 1, 'status sends exactly one read');
-    assert.ok(seen[before].body.includes('getcredit'), 'status never submits the claim');
+    assert.equal(seen[before].method, 'GET', 'status never submits the claim');
+    assert.match(seen[before].url, /action=getcredit/);
     assert.ok(!seen[before].body.includes('creditsubmit'), 'status must not claim');
     } finally {
       claimedToday = false;

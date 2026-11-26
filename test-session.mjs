@@ -60,9 +60,10 @@ async function catchErr(fn) {
 }
 
 try {
-  // Constants are the site's real origins, not the fake base.
+  // The site's real origin, not the fake base.
   assert.equal(S.BASE, 'https://muchong.com');
-  assert.equal(S.MAPI_BASE, 'https://mapi.xmcimg.com');
+  // One origin only: the app template host is not a page this plugin reads.
+  assert.equal(S.MAPI_BASE, undefined, 'the app template host must not come back');
   assert.equal(typeof S.MuchongError, 'function');
 
   const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-session-'));
@@ -128,7 +129,8 @@ try {
   // ── the site guard: only muchong hosts may carry the cookie ───────────
   {
     assert.equal(S.isSiteUrl(S.BASE + '/t-1-1'), true, 'the site itself is allowed');
-    assert.equal(S.isSiteUrl(S.MAPI_BASE + '/bbs/memcp.php'), true, 'the points endpoint is allowed');
+    assert.equal(S.isSiteUrl('https://mapi.xmcimg.com/bbs/memcp.php'), false, 'the app template host is not a page we read');
+    assert.equal(S.isSiteUrl('https://www.muchong.com/bbs/memcp.php?action=getcredit'), true, 'www is the same site');
     assert.equal(S.isSiteUrl('http://muchong.com/t-1-1'), false, 'plain http is not the site');
     assert.equal(S.isSiteUrl('https://muchong.com.evil.example/t-1-1'), false, 'a look-alike host is not the site');
     assert.equal(S.isSiteUrl('https://evil.example/'), false);
