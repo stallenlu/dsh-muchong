@@ -27,6 +27,29 @@ assert.equal(host.name, 'muchong');
 assert.equal(typeof host.apply, 'function');
 assert.equal(typeof host.Config['~standard'].validate, 'function');
 
+// Every registered tool declares a name, a JSON-schema parameter block and a
+// render function; none of them may accept a credential as an argument
+// (Review Focus 1 — the cookie is only ever read from disk by the plugin).
+const registered = [];
+host.apply({ tools: { register(def) { registered.push(def); } } }, {});
+assert.ok(registered.length >= 2, 'the plugin registers its tools');
+const names = registered.map((r) => r.name);
+for (const required of ['muchong_status', 'muchong_diagnose']) {
+  assert.ok(names.includes(required), required + ' is registered, got: ' + names.join(','));
+}
+for (const def of registered) {
+  assert.equal(typeof def.name, 'string');
+  assert.equal(typeof def.description, 'string');
+  assert.equal(def.parameters.type, 'object');
+  assert.equal(def.parameters.additionalProperties, false);
+  assert.equal(typeof def.execute, 'function');
+  assert.equal(typeof def.output.render, 'function');
+  const paramNames = Object.keys(def.parameters.properties || {}).join(',').toLowerCase();
+  for (const forbidden of ['cookie', 'password', 'auth', 'token', 'credential']) {
+    assert.ok(!paramNames.includes(forbidden), def.name + ' must not take a ' + forbidden + ' argument');
+  }
+}
+
 const { resolveConfig, CONFIG_DEFAULTS } = await import('./lib/config.mjs');
 assert.equal(resolveConfig({}, CONFIG_DEFAULTS).pollMinutes, 5);
 assert.equal(resolveConfig({}, CONFIG_DEFAULTS).checkinEnabled, true);
