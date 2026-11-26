@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
-const { request, charsetOf, decodePage, errorMessage, USER_AGENT } = await import('./lib/http.mjs');
+const { request, charsetOf, decodePage, errorMessage, sameOrigin, USER_AGENT } = await import('./lib/http.mjs');
 
 const GBK_XIAOMUCHONG = Buffer.from([0xd0, 0xa1, 0xc4, 0xbe, 0xb3, 0xe6]); // 小木虫 in GBK
 const TEST_COOKIE = 'uchome_auth=TESTONLYDEADBEEF';
@@ -102,6 +102,15 @@ try {
     const r = await request(origin + '/redir', { cookie: TEST_COOKIE });
     assert.equal(r.status, 200);
     assert.equal(lastCookie, TEST_COOKIE, 'a same-origin redirect keeps the cookie');
+  }
+
+  // 4d. A downgrade to plain http keeps the host but loses the guarantee: the
+  //     cookie would travel in clear text, so it is off-site too (review minor 2).
+  {
+    assert.equal(sameOrigin('https://muchong.com/t-1-1', 'https://muchong.com/t-1-2'), true);
+    assert.equal(sameOrigin('https://muchong.com/a', 'http://muchong.com/b'), false, 'a protocol downgrade is off-site');
+    assert.equal(sameOrigin('https://muchong.com/a', 'https://mapi.xmcimg.com/b'), false);
+    assert.equal(sameOrigin('https://muchong.com/a', 'https://muchong.com:8443/b'), false, 'a different port is off-site');
   }
 
   // 4c. ...but a cross-origin one must NOT: a redirect is not consent to hand

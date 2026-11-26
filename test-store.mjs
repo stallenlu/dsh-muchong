@@ -68,6 +68,20 @@ assert.ok(!cipher.toString('latin1').includes('uchome_auth'), 'ciphertext must n
   assert.ok(!names.includes('cookie.bin'));
 }
 
+// ── the day marker the poll loop relies on must survive a read ────────────
+// readState only keeps keys the template declares, so a field missing from the
+// template is silently dropped on every read — the once-per-day check-in guard
+// would then be a permanent no-op and refetch the panel every tick.
+{
+  const dayDir = await mkdtemp(join(tmpdir(), 'dsh-muchong-daymark-'));
+  await S.writeState(dayDir, { lastCheckinDay: '2026-11-26' });
+  const once = await S.readState(dayDir);
+  assert.equal(once.lastCheckinDay, '2026-11-26', 'the check-in day marker is readable back');
+  await S.writeState(dayDir, { lastTick: { at: 1 } });
+  const twice = await S.readState(dayDir);
+  assert.equal(twice.lastCheckinDay, '2026-11-26', 'an unrelated write must not erase it');
+}
+
 // ── fingerprint: short, stable, not a cookie substring ─────────────────────
 {
   const fp1 = S.cookieFingerprint(COOKIE);

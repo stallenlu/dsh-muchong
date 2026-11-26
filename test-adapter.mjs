@@ -60,13 +60,20 @@ const CLOSE_PAGE = `<html><body>
 // ── BOARD / URL guards (guardrail ①) ────────────────────────────────────────
 assert.equal(A.BOARD.helpFid, 158);
 assert.equal(A.BOARD.helpPath, 'f-158-1');
-assert.equal(A.isHelpBoardUrl('https://muchong.com/f-158-1'), true);
-assert.equal(A.isHelpBoardUrl('https://muchong.com/bbs/f-158-1'), true);
-assert.equal(A.isHelpBoardUrl('https://muchong.com/forum.php?mod=forumdisplay&fid=158'), true);
-assert.equal(A.isHelpBoardUrl('https://muchong.com/f-159-1'), false, 'other boards are rejected');
-assert.equal(A.isHelpBoardUrl('https://muchong.com.evil.com/f-158-1'), false, 'look-alike host rejected');
-assert.equal(A.isHelpBoardUrl('https://notmuchong.com/f-158-1'), false);
-assert.equal(A.isHelpBoardUrl('http://muchong.com/f-158-1'), false, 'plain http rejected');
+// The board guard is split in two live pieces: which *address* is the board
+// (host-agnostic, so tests can point it at a local fake site) and which
+// *origins* may ever see the cookie. Neither is a decorative export.
+assert.equal(A.isHelpBoardPath('https://muchong.com/f-158-1'), true);
+assert.equal(A.isHelpBoardPath('https://muchong.com/bbs/f-158-1'), true);
+assert.equal(A.isHelpBoardPath('https://muchong.com/forum.php?mod=forumdisplay&fid=158'), true);
+assert.equal(A.isHelpBoardPath('https://muchong.com/f-159-1'), false, 'other boards are rejected');
+assert.equal(A.isHelpBoardPath('https://muchong.com/notice.php'), false, 'a notice page is not the board');
+assert.equal(A.isHelpBoardPath('not a url'), false);
+assert.equal(A.isSiteUrl('https://muchong.com/f-158-1'), true);
+assert.equal(A.isSiteUrl('https://mapi.xmcimg.com/bbs/memcp.php'), true);
+assert.equal(A.isSiteUrl('https://muchong.com.evil.com/f-158-1'), false, 'look-alike host rejected');
+assert.equal(A.isSiteUrl('https://notmuchong.com/f-158-1'), false);
+assert.equal(A.isSiteUrl('http://muchong.com/f-158-1'), false, 'plain http rejected');
 
 // ── formhash ────────────────────────────────────────────────────────────────
 assert.equal(A.extractFormhash(CHECKIN_PENDING), 'FORMHASH123', 'formhash by name= works');

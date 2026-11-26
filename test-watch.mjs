@@ -70,6 +70,13 @@ const server = createServer(function (req, res) {
       res.end(creditClaimed ? CHECKED_PAGE : UNCHECKED_PAGE);
       return;
     }
+    if (url.pathname === '/f-158-1') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><body>' + UM + '<h1>文献求助</h1>'
+        + '<a href="t-' + TID + '-1-1.html">求文献：某综述</a>'
+        + '<a href="t-15060499-1-1.html">别人的求助</a></body></html>');
+      return;
+    }
     if (req.method === 'POST') {
       closePosts += 1;
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -84,10 +91,10 @@ const server = createServer(function (req, res) {
 await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
 const base = 'http://127.0.0.1:' + server.address().port;
 
-async function freshDir(tag, diagnosed) {
+async function freshDir(tag, diagnosed, pendingRow) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-watch-' + tag + '-'));
   await Store.saveCookie(dir, COOKIE);
-  const state = { published: [{ hash: 'h1', title: '求文献：某综述', tid: TID, at: Date.now() }] };
+  const state = { published: [pendingRow || { hash: 'h1', title: '求文献：某综述', tid: TID, at: Date.now() }] };
   if (diagnosed !== false) {
     state.diagnosedAt = Date.now();
     state.contract = { self: { username: 'zhangsan' } };
@@ -205,6 +212,21 @@ try {
     assert.equal(closePosts, beforeClose);
     assert.equal(attachmentGets, beforeAtt);
     assert.equal(threadGets, beforeThread, 'an undiagnosed account does not even read threads');
+    watch.stop();
+  }
+
+  // ── a pending post is resolved from the board, then tracked ──────────
+  {
+    const dir = await freshDir('pending', true, { hash: 'h2', title: '求文献：某综述', pending: true, at: Date.now() });
+    const watch = W.startWatch({}, { dir, base, intervalMs: 60000, outDir: join(dir, 'out') });
+    const tick = await watch.tick();
+    assert.equal(tick.backfilled, 1, 'the listing resolves the missing thread id');
+    assert.equal(tick.checked, 1, 'and the thread is tracked in the same tick');
+    assert.equal(tick.downloaded, 1);
+    assert.equal(tick.closed, 1);
+    const state = await Store.readState(dir);
+    assert.equal(state.published[0].tid, TID);
+    assert.equal(state.published[0].pending, false);
     watch.stop();
   }
 

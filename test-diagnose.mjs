@@ -28,16 +28,25 @@ const THREAD_WITH_AID = '<html><body>' + UM + '<div class="post" id="post_1"><di
   + '</form></body></html>';
 
 const OTHER_PAGE = '<html><body>' + UM + '<h1>论坛公告</h1><p>本版块暂无内容</p></body></html>';
+// A notice page that still carries a "recent threads" sidebar: thread links alone
+// are not proof of the board, and the address is the structural evidence.
+const NOTICE_WITH_SIDEBAR = '<html><body>' + UM + '<h1>论坛公告</h1>'
+  + '<div class="sidebar"><a href="t-15060481-1-1.html">最新主题</a>'
+  + '<a href="t-15060482-1-1.html">另一个主题</a></div></body></html>';
 
 let hits = 0;
 let brokenForm = false;
 let wrongBoard = false;
+let redirectedAway = false;
 const server = createServer((req, res) => {
   hits += 1;
   const url = new URL(req.url, 'http://x');
   let page = null;
   if (url.pathname === '/bbs/memcp.php') page = CHECKIN_PAGE;
-  else if (url.pathname === '/f-158-1') page = wrongBoard ? OTHER_PAGE : BOARD_PAGE;
+  else if (url.pathname === '/f-158-1') {
+    if (redirectedAway) { res.writeHead(302, { location: '/notice.php' }); res.end(); return; }
+    page = wrongBoard ? OTHER_PAGE : BOARD_PAGE;
+  } else if (url.pathname === '/notice.php') page = NOTICE_WITH_SIDEBAR;
   else if (url.pathname === '/forum.php' && url.searchParams.get('action') === 'newthread') {
     page = brokenForm ? FORM_PAGE.replace('<input type="hidden" name="formhash" value="fh-post">', '') : FORM_PAGE;
   } else if (url.pathname.startsWith('/t-')) page = THREAD_WITH_AID;
@@ -134,6 +143,22 @@ try {
       assert.equal(state.diagnosedAt, null);
     } finally {
       wrongBoard = false;
+    }
+  }
+
+  // ── redirected away from the board: sidebar thread links are not proof ──
+  {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-diag-sidebar-'));
+    await Store.saveCookie(dir, COOKIE);
+    redirectedAway = true;
+    try {
+      const result = await D.diagnose(dir, { base });
+      const board = result.sections.find((s) => s.key === 'board');
+      assert.equal(board.found, false, 'a notice page with a recent-threads sidebar is not the board');
+      assert.equal(result.contractReady, false);
+      assert.equal((await Store.readState(dir)).diagnosedAt, null);
+    } finally {
+      redirectedAway = false;
     }
   }
 

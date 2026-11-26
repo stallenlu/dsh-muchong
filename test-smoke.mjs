@@ -34,7 +34,18 @@ const registered = [];
 host.apply({ tools: { register(def) { registered.push(def); } } }, {});
 assert.ok(registered.length >= 2, 'the plugin registers its tools');
 const names = registered.map((r) => r.name);
-for (const required of ['muchong_status', 'muchong_checkin', 'muchong_diagnose']) {
+const REQUIRED_TOOLS = [
+  'muchong_status',
+  'muchong_checkin',
+  'muchong_diagnose',
+  'muchong_draft_help',
+  'muchong_publish_help',
+  'muchong_backfill_help',
+  'muchong_list_replies',
+  'muchong_download',
+  'muchong_close_help',
+];
+for (const required of REQUIRED_TOOLS) {
   assert.ok(names.includes(required), required + ' is registered, got: ' + names.join(','));
 }
 for (const def of registered) {

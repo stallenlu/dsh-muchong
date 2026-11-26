@@ -27,6 +27,7 @@ let posts = 0;
 const postedBodies = [];
 let mode = 'ok'; // ok | brokenForm | wrongBoard
 let resultPage = null; // an override for the post-submit page
+let listPage = null; // an override for the board listing
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let body = '';
@@ -44,7 +45,7 @@ const server = createServer((req, res) => {
       if (mode === 'wrongBoard') return send(formPage('forum.php?mod=post&action=newthread&fid=159&topicsubmit=yes', true));
       return send(formPage('forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes', true));
     }
-    if (url.pathname === '/f-158-1') return send('<html><body>' + UM + '<h1>文献求助</h1></body></html>');
+    if (url.pathname === '/f-158-1') return send(listPage || ('<html><body>' + UM + '<h1>文献求助</h1></body></html>'));
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('nope');
   });
@@ -118,6 +119,37 @@ try {
     const sent = H.draftHelp({ title: TITLE, body: BODY });
     assert.equal(state.published[0].hash, Store.contentHash(sent.title, sent.body));
     assert.ok(!JSON.stringify(result).includes('TESTONLYDEADBEEF'), 'the cookie never appears');
+  }
+
+  // ── a pending row is resolved later, not orphaned for ever ────────────
+  // A post whose result page carried no thread address is recorded as
+  // pending; the board listing is what can still identify it afterwards.
+  {
+    const dir = await freshDir('help-pending');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    resultPage = '<html><body>' + UM + '<div>发表成功，但页面没有主题链接</div></body></html>';
+    let pending;
+    try {
+      pending = await H.publishHelp(dir, { title: TITLE, body: BODY }, { base });
+    } finally {
+      resultPage = null;
+    }
+    assert.equal(pending.status, 'published_pending');
+    const row = (await Store.readState(dir)).published[0];
+    assert.equal(row.pending, true);
+    assert.equal(row.tid, undefined, 'no tid was invented');
+
+    listPage = '<html><body>' + UM + '<h1>文献求助</h1>'
+      + '<a href="t-15060481-1-1.html">' + H.draftHelp({ title: TITLE, body: BODY }).title + '</a>'
+      + '<a href="t-15060499-1-1.html">别人的求助</a></body></html>';
+    const filled = await H.backfillPending(dir, { base });
+    assert.equal(filled.resolved.length, 1, 'the pending row is matched on the board');
+    assert.equal(filled.resolved[0].tid, '15060481');
+    const after = await Store.readState(dir);
+    assert.equal(after.published[0].tid, '15060481');
+    assert.equal(after.published[0].pending, false);
+    assert.equal(after.published[0].hash, row.hash, 'the duplicate guard key survives');
+    listPage = null;
   }
 
   // ── same content again: duplicate, ZERO new requests ──────────────────
