@@ -163,4 +163,21 @@ for (const junk of ['', '<html>', 'null', '\u0000\u0001', '<form']) {
   A.parseCloseEntry(junk);
 }
 
+// ── real desktop wording (observed 2026-11-27) ──────────────────────────────
+// The red-packet page explains its cycle in prose: "连续6天领取红包后，在每个
+// 周期的第7天可以获得 10个金币 的大礼包". That 6 is the CYCLE length, not the
+// reader's streak; a loose /连续 N 天/ fallback reported 6 days for a user whose
+// last claim was 31 days ago. Only the claimed form ("已连续 N 天") may set it.
+{
+  const real = '<html><body><div>您上次领取红包是 31 天前，看来你没有连续每天都来领红包哦。'
+    + '连续6天领取红包后，在每个周期的第7天可以获得 10个金币 的大礼包，连续周期次数累积1。'
+    + '小木虫赠送你一次领取红包的机会，每日一次。</div>'
+    + '<div>324 连续周期次数</div>'
+    + '<form><input type="hidden" name="formhash" value="REALHASH"></form></body></html>';
+  const s = A.parseCheckinState(real);
+  assert.equal(s.checked, false, 'the desktop page still shows an unclaimed packet');
+  assert.equal(s.streakDays, null, 'the prose cycle length must not become the streak, got: ' + s.streakDays);
+  assert.equal(s.formhash, 'REALHASH', 'the real form still yields its formhash');
+}
+
 console.log('ok test-adapter');
