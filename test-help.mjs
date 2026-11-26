@@ -32,6 +32,7 @@ let listPage = null; // an override for the board listing
 let redirectAway = false; // the board listing lands on a notice page instead
 let threadAuthor = 'zhangsan'; // who opened /t-<tid>-1
 let postDelay = 0; // ms the submission hangs before answering
+let failingTid = null; // a candidate thread whose page errors
 function threadPage(author) {
   return '<html><body>' + UM + '<div id="threadtitle">某帖</div>'
     + '<div class="post" id="post_1"><div class="authi"><a href="space-uid-1">' + author + '</a></div>'
@@ -62,6 +63,8 @@ const server = createServer((req, res) => {
     }
     if (/^\/t-\d+-1$/.test(url.pathname)) {
       threadGets += 1;
+      const tid = url.pathname.split('-')[1];
+      if (tid === failingTid) { res.writeHead(500, { 'content-type': 'text/plain' }); res.end('boom'); return; }
       return send(threadPage(threadAuthor));
     }
     if (url.pathname === '/notice.php') return send('<html><body>' + UM + '<h1>论坛公告</h1></body></html>');
@@ -245,6 +248,69 @@ try {
         assert.ok(item.hash.length > 0, 'the hash is not empty');
       }
     } finally { listPage = null; }
+  }
+
+  // ── a second submission of the same content is refused at record time ────
+  // The pre-POST duplicate check reads before the POST, so two overlapping
+  // calls both pass it. The recording mutation is the last gate: it must say
+  // `duplicate` rather than drop the second thread from the ledger silently.
+  {
+    const dir = await freshDir('help-same-race');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    postDelay = 80;
+    try {
+      const [a, b] = await Promise.all([
+        H.publishHelp(dir, { title: TITLE, body: BODY }, { base }),
+        H.publishHelp(dir, { title: TITLE, body: BODY }, { base }),
+      ]);
+      assert.deepEqual([a.status, b.status].sort(), ['duplicate', 'published'], 'exactly one call records the post');
+      const state = await Store.readState(dir);
+      assert.equal(state.published.length, 1, 'the ledger holds one row, not two');
+    } finally { postDelay = 0; }
+  }
+
+  // ── one candidate's error does not discard the others ───────────────────
+  {
+    const dir = await freshDir('help-partial');
+    const dr = H.draftHelp({ title: TITLE, body: BODY });
+    await Store.writeState(dir, {
+      diagnosedAt: Date.now(),
+      contract: { self: { username: 'zhangsan' } },
+      published: [
+        { hash: 'h-good', title: dr.title, pending: true },
+        { hash: 'h-bad', title: dr.title + '-B', pending: true },
+      ],
+    });
+    listPage = '<html><body>' + UM + '<h1>文献求助</h1>'
+      + '<a href="t-15060481-1-1.html">' + dr.title + '</a>'
+      + '<a href="t-15060482-1-1.html">' + dr.title + '-B</a></body></html>';
+    failingTid = '15060482';
+    try {
+      const filled = await H.backfillPending(dir, { base });
+      assert.equal(filled.status, 'resolved', 'the healthy candidate still binds');
+      assert.equal(filled.resolved.length, 1);
+      const state = await Store.readState(dir);
+      assert.equal(state.published.find((x) => x.hash === 'h-good').tid, '15060481');
+      assert.equal(state.published.find((x) => x.hash === 'h-bad').pending, true, 'the failed one stays pending for the next tick');
+    } finally { failingTid = null; listPage = null; }
+  }
+
+  // ── when every candidate fails, the error is reported, not hidden ───────
+  {
+    const dir = await freshDir('help-allfail');
+    const dr = H.draftHelp({ title: TITLE, body: BODY });
+    await Store.writeState(dir, {
+      diagnosedAt: Date.now(),
+      contract: { self: { username: 'zhangsan' } },
+      published: [{ hash: 'h-bad', title: dr.title, pending: true }],
+    });
+    listPage = '<html><body>' + UM + '<a href="t-15060483-1-1.html">' + dr.title + '</a></body></html>';
+    failingTid = '15060483';
+    try {
+      const filled = await H.backfillPending(dir, { base });
+      assert.equal(filled.ok, false, 'a site error is not reported as not_found_yet');
+      assert.equal(filled.resolved.length, 0);
+    } finally { failingTid = null; listPage = null; }
   }
 
   // ── a publish landing during a backfill keeps both rows ─────────────────
