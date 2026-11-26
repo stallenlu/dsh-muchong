@@ -1,0 +1,128 @@
+// Logged-in transport with one failure taxonomy shared by every tool.
+// Run: node test-session.mjs   (offline; local fake site, no real muchong traffic)
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const S = await import('./lib/session.mjs');
+const Store = await import('./lib/store.mjs');
+
+const COOKIE = 'uchome_auth=TESTONLYDEADBEEF; uchome_sid=TESTONLYSID';
+const MARKER = 'MARKER_OK';
+const LOGGED_IN_PAGE = '<html><body><div id="um"><a href="home.php?mod=space-uid-42">zhangsan</a><a href="logging.php?action=logout">退出登录</a></div><p>' + MARKER + '</p></body></html>';
+const LOGGED_OUT_PAGE = '<html><body><form><input type="password" name="password"></form><p>请先登录</p></body></html>';
+
+let hits = 0;
+let last = null;
+const server = createServer((req, res) => {
+  hits += 1;
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    last = { method: req.method, url: req.url, headers: req.headers, body };
+    if (req.url === '/ok') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(LOGGED_IN_PAGE);
+    } else if (req.url === '/out') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(LOGGED_OUT_PAGE);
+    } else if (req.url === '/boom') {
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('server exploded');
+    } else if (req.url === '/post') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(LOGGED_IN_PAGE);
+    } else {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('nope');
+    }
+  });
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const base = 'http://127.0.0.1:' + server.address().port;
+
+async function catchErr(fn) {
+  try { await fn(); } catch (err) { return err; }
+  throw new Error('expected the call to throw, but it resolved');
+}
+
+try {
+  // Constants are the site's real origins, not the fake base.
+  assert.equal(S.BASE, 'https://muchong.com');
+  assert.equal(S.MAPI_BASE, 'https://mapi.xmcimg.com');
+  assert.equal(typeof S.MuchongError, 'function');
+
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-session-'));
+  const empty = await mkdtemp(join(tmpdir(), 'dsh-muchong-session-empty-'));
+  await Store.saveCookie(dir, COOKIE);
+
+  // ── no cookie means not_logged_in and ZERO network traffic ──────────────
+  {
+    const before = hits;
+    const err = await catchErr(() => S.loggedInFetch(empty, S.BASE + '/ok', { base }));
+    assert.equal(hits, before, 'a missing cookie must not touch the network');
+    assert.ok(err instanceof S.MuchongError, 'throws MuchongError, got ' + err);
+    assert.equal(err.status, 'not_logged_in');
+    assert.match(err.message, /重新导入/);
+  }
+
+  // ── a logged-in page comes back decoded with the cookie attached ───────
+  {
+    const page = await S.loggedInFetch(dir, S.BASE + '/ok', { base });
+    assert.equal(page.status, 200);
+    assert.equal(typeof page.html, 'string');
+    assert.ok(page.html.includes(MARKER), 'the html is returned, not a Buffer');
+    assert.ok(last.headers.cookie.includes('TESTONLYDEADBEEF'), 'the stored cookie is sent');
+    assert.ok(String(last.headers['user-agent']).includes('Mozilla'), 'a browser UA is sent');
+  }
+
+  // ── a logged-out page is not_logged_in with the fixed wording ──────────
+  {
+    const err = await catchErr(() => S.loggedInFetch(dir, S.BASE + '/out', { base }));
+    assert.equal(err.status, 'not_logged_in');
+    assert.equal(err.message, '小木虫登录已失效：Cookie 过期或未导入，请在本机面板重新导入');
+  }
+
+  // ── 5xx and connection failures are both network ───────────────────────
+  {
+    const err = await catchErr(() => S.loggedInFetch(dir, S.BASE + '/boom', { base }));
+    assert.equal(err.status, 'network');
+    assert.match(err.message, /500/);
+  }
+  {
+    const err = await catchErr(() => S.loggedInFetch(dir, S.BASE + '/ok', { base: 'http://127.0.0.1:1' }));
+    assert.equal(err.status, 'network');
+  }
+
+  // ── formPost: form encoding, field order, referer ──────────────────────
+  {
+    const page = await S.formPost(dir, S.BASE + '/post', {
+      base,
+      referer: S.BASE + '/f-158-1',
+      fields: [['formhash', 'abc123'], ['subject', '求一篇文献'], ['message', '正文'], ['topicsubmit', 'yes']],
+    });
+    assert.equal(page.status, 200);
+    assert.equal(last.method, 'POST');
+    assert.match(String(last.headers['content-type']), /^application\/x-www-form-urlencoded/);
+    assert.equal(last.body, 'formhash=abc123&subject=' + encodeURIComponent('求一篇文献') + '&message=' + encodeURIComponent('正文') + '&topicsubmit=yes', 'fields keep their form order');
+    assert.equal(last.headers.referer, base + '/f-158-1', 'the referer is rewritten onto the injected origin');
+  }
+  {
+    const err = await catchErr(() => S.formPost(empty, S.BASE + '/post', { base, fields: [['a', '1']] }));
+    assert.equal(err.status, 'not_logged_in', 'formPost needs a cookie too');
+  }
+
+  // ── classify flattens anything into {status, message} ──────────────────
+  {
+    assert.deepEqual(S.classify(new S.MuchongError('site_changed', '版式变了')), { status: 'site_changed', message: '版式变了' });
+    assert.deepEqual(S.classify(new Error('boom')), { status: 'failed', message: 'boom' });
+    assert.equal(S.classify(null).status, 'failed');
+    assert.equal(S.classify('weird').status, 'failed');
+  }
+} finally {
+  await new Promise((resolve) => server.close(resolve));
+}
+
+console.log('ok test-session');
