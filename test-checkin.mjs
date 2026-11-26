@@ -36,6 +36,7 @@ const CLAIMED = '<html><body>' + UM + '<span>已连续 3 天领取，金币 158<
 let posts = 0;
 let claimedToday = false; // flips the fixture between "can claim" and "already claimed"
 let noPreselect = false; // serves the same form with no radio pre-selected
+let claimIgnored = false; // the POST returns the claimable page again
 const seen = [];
 const server = createServer((req, res) => {
   let body = '';
@@ -43,7 +44,7 @@ const server = createServer((req, res) => {
   req.on('end', () => {
     posts += 1;
     seen.push({ method: req.method, url: req.url, body, cookie: req.headers.cookie });
-    const claimed = claimedToday || (req.method === 'POST' && body.includes('creditsubmit=1'));
+    const claimed = claimedToday || (req.method === 'POST' && body.includes('creditsubmit=1') && !claimIgnored);
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(claimed ? CLAIMED : noPreselect ? NO_PRESELECT : UNCLAIMED);
   });
@@ -184,6 +185,22 @@ try {
       assert.equal(seen[before].method, 'GET');
     } finally {
       noPreselect = false;
+    }
+  }
+
+  // ── a POST the site ignored must never be reported as a claim ───────────
+  {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-ignored-'));
+    await Store.saveCookie(dir, COOKIE);
+    claimIgnored = true;
+    try {
+      const result = await C.checkin(dir, { base });
+      assert.equal(result.ok, false, 'a still-claimable page is not a successful claim');
+      assert.equal(result.status, 'failed');
+      assert.match(result.message, /仍然显示可领取/);
+      assert.equal(result.gainedText, null);
+    } finally {
+      claimIgnored = false;
     }
   }
 
