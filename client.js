@@ -107,7 +107,12 @@ window.__ModuleLoader__.load({
       checkinDone: "Done.",
     };
 
-    function pickDict(locale) {
+    // The UI dictionary lives here, inline: the panel renders before any fetch, so
+// it cannot load locale/*.json at runtime. Those files are host-side metadata
+// (the plugin list uses title/subtitle), and test-client asserts their keys are
+// a subset of the dictionary below — so they can never drift into a second,
+// silently stale source of UI text.
+function pickDict(locale) {
       let tag = "";
       try {
         if (typeof locale === "string") tag = locale;
@@ -170,7 +175,7 @@ body, .dsm-root {
 .dsm-input {
   width: 100%; box-sizing: border-box; padding: 9px 11px;
   border: 1px solid var(--dsm-line); border-radius: var(--dsm-sm);
-  background: var(--dsm-fill-surface, transparent); color: var(--dsm-text);
+  background: var(--dsm-card, transparent); color: var(--dsm-text);
   font-size: 13px; font-family: inherit;
 }
 .dsm-input:focus { outline: 2px solid var(--dsm-info); outline-offset: 1px; }

@@ -1,7 +1,7 @@
 // Local private state: encrypted cookie at rest and the dedupe ledger.
 // Run: node test-store.mjs   (offline; mkdtemp only)
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -41,6 +41,20 @@ assert.ok(!cipher.toString('latin1').includes('uchome_auth'), 'ciphertext must n
   const names = await readdir(bad);
   assert.ok(names.includes('cookie.bin.corrupt'), 'tampered file is renamed aside, got: ' + names.join(','));
   assert.ok(!names.includes('cookie.bin'), 'the broken ciphertext is moved away');
+}
+
+// ── a lost key must not mint a new one over a recoverable cookie ──────────
+// The old behaviour created a fresh key, failed to decrypt, and renamed the
+// blob to .corrupt — destroying a file the user could still have recovered.
+{
+  const lost = await mkdtemp(join(tmpdir(), 'dsh-muchong-nokey-'));
+  await S.saveCookie(lost, COOKIE);
+  await unlink(join(lost, 'cookie.key'));
+  assert.equal(await S.loadCookie(lost), null, 'without its key the cookie is unreadable');
+  const names = await readdir(lost);
+  assert.ok(names.includes('cookie.bin'), 'the ciphertext is preserved for recovery');
+  assert.ok(!names.includes('cookie.bin.corrupt'), 'a missing key is not corruption');
+  assert.ok(!names.includes('cookie.key'), 'reading must not create a key: ' + names.join(','));
 }
 
 // ── clearCookie keeps the key ──────────────────────────────────────────────

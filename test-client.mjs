@@ -87,6 +87,16 @@ assert.ok(tree && typeof tree === 'object');
 const zh = JSON.parse(await readFile(new URL('./locale/zh.json', import.meta.url), 'utf8'));
 const en = JSON.parse(await readFile(new URL('./locale/en.json', import.meta.url), 'utf8'));
 assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort(), 'locale keys match');
+
+// locale/*.json is host-side metadata only. If a key here has no counterpart in
+// the inlined UI dictionary it would be a second, drifting source of text.
+{
+  const src = await readFile(new URL('./client.js', import.meta.url), 'utf8');
+  const uiKeys = new Set((src.match(/^\s{4,8}[A-Za-z][A-Za-z0-9]*:\s*"/gm) || []).map((s) => s.trim().replace(/:\s*"$/, '')));
+  for (const key of Object.keys(zh)) {
+    assert.ok(uiKeys.has(key), 'locale key "' + key + '" must exist in the inlined UI dictionary too');
+  }
+}
 assert.equal(typeof zh.title, 'string');
 
 console.log('ok test-client');
