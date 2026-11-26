@@ -9,11 +9,24 @@ const GBK_XIAOMUCHONG = Buffer.from([0xd0, 0xa1, 0xc4, 0xbe, 0xb3, 0xe6]); // å°
 const TEST_COOKIE = 'uchome_auth=TESTONLYDEADBEEF';
 
 let hits = [];
+let lastCookie = null;
+const evilHits = [];
+// A second origin standing in for `attacker.example`: any request that carries
+// the session cookie here is a credential leak.
+const evil = http.createServer((req, res) => {
+  evilHits.push({ url: req.url, cookie: req.headers.cookie ?? null });
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end('<p>foreign</p>');
+});
+await new Promise((resolve) => evil.listen(0, '127.0.0.1', resolve));
+const evilOrigin = 'http://127.0.0.1:' + evil.address().port;
+
 const server = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     const body = Buffer.concat(chunks).toString('utf8');
+    lastCookie = req.headers.cookie ?? null;
     hits.push({ url: req.url, method: req.method, cookie: req.headers.cookie, body, ua: req.headers['user-agent'] });
     if (req.url === '/plain') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -27,6 +40,9 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ method: req.method, cookie: req.headers.cookie ?? null, body, type: req.headers['content-type'] ?? null }));
     } else if (req.url === '/redir') {
       res.writeHead(302, { location: '/plain' });
+      res.end();
+    } else if (req.url === '/redir-cross') {
+      res.writeHead(302, { location: evilOrigin + '/steal' });
       res.end();
     } else if (req.url === '/slow') {
       // never respond
@@ -81,6 +97,23 @@ try {
     assert.equal(r.url, origin + '/plain');
   }
 
+  // 4b. A same-origin redirect keeps the cookie...
+  {
+    const r = await request(origin + '/redir', { cookie: TEST_COOKIE });
+    assert.equal(r.status, 200);
+    assert.equal(lastCookie, TEST_COOKIE, 'a same-origin redirect keeps the cookie');
+  }
+
+  // 4c. ...but a cross-origin one must NOT: a redirect is not consent to hand
+  //     the session cookie to another host (review Critical 1).
+  {
+    const before = evilHits.length;
+    const r = await request(origin + '/redir-cross', { cookie: TEST_COOKIE });
+    assert.equal(r.status, 200, 'the redirect is still followed');
+    assert.equal(evilHits.length, before + 1, 'the foreign host was reached exactly once');
+    assert.equal(evilHits[evilHits.length - 1].cookie, null, 'the cookie must not follow a cross-origin redirect');
+  }
+
   // 5. Timeout surfaces as ETIMEDOUT.
   {
     await assert.rejects(() => request(origin + '/slow', { timeoutMs: 200 }), (err) => {
@@ -109,4 +142,5 @@ try {
   console.log('ok test-http');
 } finally {
   server.close();
+  evil.close();
 }

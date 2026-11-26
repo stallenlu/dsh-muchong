@@ -39,6 +39,8 @@ let threadGets = 0;
 let attachmentGets = 0;
 let threadAuthor = 'zhangsan';
 let missingAid = null;
+let bigAid = null;
+const BIG_BYTES = Buffer.alloc(10 * 1024 * 1024, 0x41); // 10 MB: over the 8 MB default
 const attachmentPaths = [];
 
 const server = createServer(function (req, res) {
@@ -48,6 +50,11 @@ const server = createServer(function (req, res) {
     const aid = url.searchParams.get('aid');
     attachmentPaths.push(req.url);
     if (aid === missingAid) { res.writeHead(404, { 'content-type': 'text/html' }); res.end('not found'); return; }
+    if (aid === bigAid) {
+      res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': String(BIG_BYTES.length) });
+      res.end(BIG_BYTES);
+      return;
+    }
     const bytes = aid === 'abc+1' ? PDF_ONE : PDF_TWO;
     res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': String(bytes.length) });
     res.end(bytes);
@@ -115,6 +122,49 @@ try {
 
     const files = await readdir(outDir);
     assert.equal(files.length, 2, 'the second run adds no duplicate file');
+  }
+
+  // ── two callers at once: no duplicate file, no duplicate ledger row ────
+  // The tool is not concurrency-safe, but the poll loop has its own timer, so
+  // a manual download can overlap a tick. Two passes must not produce
+  // paper (2).pdf plus two ledger rows for the same aid.
+  {
+    const dir = await freshDir('assist-race');
+    const outDir = join(dir, 'out');
+    const [a, b] = await Promise.all([
+      A.downloadAttachments(dir, { tid: TID, outDir }, { base }),
+      A.downloadAttachments(dir, { tid: TID, outDir }, { base }),
+    ]);
+    assert.ok(a.files.length + b.files.length <= 2, 'the two passes do not both download everything');
+    const state = await Store.readState(dir);
+    const aids = state.downloaded.map(function (x) { return x.aid; });
+    assert.equal(new Set(aids).size, aids.length, 'no attachment is recorded twice: ' + JSON.stringify(aids));
+    const files = await readdir(outDir);
+    assert.equal(files.length, new Set(files).size);
+    assert.equal(files.length, aids.length, 'one file per recorded attachment');
+  }
+
+  // ── a >8MB scan: the attachment path must allow big PDFs ───────────────
+  // A scanned paper is routinely larger than the transport default. Failing
+  // it as `network` would look like an outage and hide the real cause.
+  {
+    const dir = await freshDir('assist-big');
+    bigAid = 'abc+1';
+    try {
+      const result = await A.downloadAttachments(dir, { tid: TID, outDir: join(dir, 'out') }, { base });
+      assert.ok(result.files.some(function (f) { return f.bytes === BIG_BYTES.length; }), 'the 10 MB attachment lands: ' + JSON.stringify(result.files.map(function (f) { return f.bytes; })));
+    } finally {
+      bigAid = null;
+    }
+  }
+
+  // ── an oversized attachment is a size problem, not an outage ───────────
+  {
+    const dir = await freshDir('assist-oversize');
+    const result = await A.downloadAttachments(dir, { tid: TID, outDir: join(dir, 'out') }, { base, maxBytes: 4 });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 'failed', 'a too-large attachment is not a network failure');
+    assert.match(result.message, /上限|过大|尺寸/, 'the message names the size limit: ' + result.message);
   }
 
   // ── not my thread: refused before any attachment request ──────────────

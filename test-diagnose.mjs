@@ -27,14 +27,17 @@ const THREAD_WITH_AID = '<html><body>' + UM + '<div class="post" id="post_1"><di
   + '<input type="hidden" name="formhash" value="fh-close"><input type="hidden" name="close">'
   + '</form></body></html>';
 
+const OTHER_PAGE = '<html><body>' + UM + '<h1>论坛公告</h1><p>本版块暂无内容</p></body></html>';
+
 let hits = 0;
 let brokenForm = false;
+let wrongBoard = false;
 const server = createServer((req, res) => {
   hits += 1;
   const url = new URL(req.url, 'http://x');
   let page = null;
   if (url.pathname === '/bbs/memcp.php') page = CHECKIN_PAGE;
-  else if (url.pathname === '/f-158-1') page = BOARD_PAGE;
+  else if (url.pathname === '/f-158-1') page = wrongBoard ? OTHER_PAGE : BOARD_PAGE;
   else if (url.pathname === '/forum.php' && url.searchParams.get('action') === 'newthread') {
     page = brokenForm ? FORM_PAGE.replace('<input type="hidden" name="formhash" value="fh-post">', '') : FORM_PAGE;
   } else if (url.pathname.startsWith('/t-')) page = THREAD_WITH_AID;
@@ -112,6 +115,25 @@ try {
       assert.equal(state.diagnosedAt, null, 'an unusable contract is not recorded as a diagnosis');
     } finally {
       brokenForm = false;
+    }
+  }
+
+  // ── a page that is NOT the help board keeps the writes disabled ────────
+  // The board fetch can succeed and still be the wrong page (a notice page, a
+  // redirect, a look-alike). Structured evidence, not a 200, unlocks posting.
+  {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-diag-board-'));
+    await Store.saveCookie(dir, COOKIE);
+    wrongBoard = true;
+    try {
+      const result = await D.diagnose(dir, { base });
+      const board = result.sections.find((s) => s.key === 'board');
+      assert.equal(board.found, false);
+      assert.equal(result.contractReady, false);
+      const state = await Store.readState(dir);
+      assert.equal(state.diagnosedAt, null);
+    } finally {
+      wrongBoard = false;
     }
   }
 

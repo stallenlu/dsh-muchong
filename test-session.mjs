@@ -43,6 +43,17 @@ const server = createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = 'http://127.0.0.1:' + server.address().port;
 
+// A second origin standing in for `attacker.example`. Anything that reaches it
+// with our cookie is a credential leak (review Critical 1).
+const foreignHits = [];
+const foreign = createServer((req, res) => {
+  foreignHits.push({ url: req.url, cookie: req.headers.cookie ?? null });
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(LOGGED_IN_PAGE);
+});
+await new Promise((resolve) => foreign.listen(0, '127.0.0.1', resolve));
+const foreignOrigin = 'http://127.0.0.1:' + foreign.address().port;
+
 async function catchErr(fn) {
   try { await fn(); } catch (err) { return err; }
   throw new Error('expected the call to throw, but it resolved');
@@ -114,6 +125,32 @@ try {
     assert.equal(err.status, 'not_logged_in', 'formPost needs a cookie too');
   }
 
+  // ── the site guard: only muchong hosts may carry the cookie ───────────
+  {
+    assert.equal(S.isSiteUrl(S.BASE + '/t-1-1'), true, 'the site itself is allowed');
+    assert.equal(S.isSiteUrl(S.MAPI_BASE + '/bbs/memcp.php'), true, 'the points endpoint is allowed');
+    assert.equal(S.isSiteUrl('http://muchong.com/t-1-1'), false, 'plain http is not the site');
+    assert.equal(S.isSiteUrl('https://muchong.com.evil.example/t-1-1'), false, 'a look-alike host is not the site');
+    assert.equal(S.isSiteUrl('https://evil.example/'), false);
+    assert.equal(S.isSiteUrl('not a url'), false);
+    assert.equal(S.isSiteUrl(null), false);
+  }
+
+  // ── ...and a foreign URL is refused BEFORE any request, cookie in hand ──
+  {
+    const before = foreignHits.length;
+    const err = await catchErr(() => S.loggedInFetch(dir, foreignOrigin + '/steal'));
+    assert.equal(err.status, 'site_changed', 'a foreign host is a site change, not a network error');
+    assert.match(err.message, /站外|不是小木虫|域名/);
+    assert.equal(foreignHits.length, before, 'the foreign host is never contacted');
+  }
+  {
+    const before = foreignHits.length;
+    const err = await catchErr(() => S.formPost(dir, foreignOrigin + '/post', { fields: [['a', '1']] }));
+    assert.equal(err.status, 'site_changed');
+    assert.equal(foreignHits.length, before, 'formPost also refuses before the network');
+  }
+
   // ── classify flattens anything into {status, message} ──────────────────
   {
     assert.deepEqual(S.classify(new S.MuchongError('site_changed', '版式变了')), { status: 'site_changed', message: '版式变了' });
@@ -123,6 +160,7 @@ try {
   }
 } finally {
   await new Promise((resolve) => server.close(resolve));
+  await new Promise((resolve) => foreign.close(resolve));
 }
 
 console.log('ok test-session');

@@ -20,6 +20,13 @@ let attachmentStatus = 200;
 let closePosts = 0;
 let attachmentGets = 0;
 let threadGets = 0;
+let creditReads = 0;
+let creditClaims = 0;
+let creditClaimed = false;
+
+const UNCHECKED_PAGE = '<html><body>' + UM + '<input type="hidden" id="formhash" value="fh-checkin">'
+  + '<a id="credit">点击拆红包</a><span>金币 128</span></body></html>';
+const CHECKED_PAGE = '<html><body>' + UM + '<span>已连续 3 天领取</span><span>金币 158</span></body></html>';
 
 function threadPage() {
   const att = hasAttachment
@@ -45,6 +52,22 @@ const server = createServer(function (req, res) {
       attachmentGets += 1;
       res.writeHead(attachmentStatus, { 'content-type': attachmentStatus === 200 ? 'application/pdf' : 'text/html' });
       res.end(attachmentStatus === 200 ? PDF : 'not found');
+      return;
+    }
+    if (url.pathname === '/bbs/memcp.php') {
+      // Both the read and the claim are form POSTs to the same endpoint:
+      // action=getcredit reads the panel, creditsubmit=1 claims the credit.
+      const claiming = /creditsubmit=1/.test(body);
+      if (claiming) {
+        creditClaims += 1;
+        creditClaimed = true;
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(CHECKED_PAGE);
+        return;
+      }
+      creditReads += 1;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(creditClaimed ? CHECKED_PAGE : UNCHECKED_PAGE);
       return;
     }
     if (req.method === 'POST') {
@@ -98,6 +121,60 @@ try {
     assert.equal(closePosts, 1, 'closing is not repeated on an idle tick');
     assert.equal(attachmentGets, beforeAtt, 'no re-download of a known attachment');
 
+    watch.stop();
+  }
+
+  // ── checkinEnabled: the daily credit is claimed by the loop itself ────
+  {
+    const dir = await freshDir('credit');
+    await Store.writeState(dir, { settings: { checkinEnabled: true, pollMinutes: 5 } });
+    creditClaimed = false;
+    const beforeReads = creditReads;
+    const beforeClaims = creditClaims;
+    const watch = W.startWatch({}, { dir, base, intervalMs: 60000, outDir: join(dir, 'out') });
+    const tick = await watch.tick();
+    assert.equal(creditReads - beforeReads, 1, 'the loop reads the points panel once');
+    assert.equal(creditClaims - beforeClaims, 1, 'and claims the credit when it is unclaimed');
+    assert.equal(tick.checkedIn, true, 'the tick reports the claim');
+    watch.stop();
+
+    // The switch is honoured: off means zero points traffic.
+    const offDir = await freshDir('credit-off');
+    await Store.writeState(offDir, { settings: { checkinEnabled: false, pollMinutes: 5 } });
+    const offReads = creditReads;
+    const offClaims = creditClaims;
+    const offWatch = W.startWatch({}, { dir: offDir, base, intervalMs: 60000, outDir: join(offDir, 'out') });
+    await offWatch.tick();
+    assert.equal(creditReads, offReads, 'checkinEnabled:false sends no points request');
+    assert.equal(creditClaims, offClaims, 'checkinEnabled:false claims nothing');
+    offWatch.stop();
+    creditClaimed = true;
+  }
+
+  // ── the loop, not just the tools, lands files in the session workspace ──
+  {
+    const dir = await freshDir('outdir');
+    const calls = [];
+    const watch = W.startWatch({}, {
+      dir,
+      base,
+      intervalMs: 60000,
+      outDirFor: async () => { calls.push('resolved'); return join(dir, 'session-cwd'); },
+    });
+    const tick = await watch.tick();
+    assert.equal(tick.downloaded, 1);
+    assert.equal(calls.length, 1, 'the loop asks where the session workspace is');
+    assert.deepEqual(await readFile(join(dir, 'session-cwd', 'paper.pdf')), PDF, 'the file lands where the resolver said');
+    watch.stop();
+  }
+
+  // ── immediate: an opt-in first tick happens without waiting ───────────
+  {
+    const dir = await freshDir('immediate');
+    const watch = W.startWatch({}, { dir, base, intervalMs: 60000, outDir: join(dir, 'out'), immediate: true });
+    await new Promise(function (r) { setTimeout(r, 150); });
+    const seen = await Store.readState(dir);
+    assert.ok(seen.lastTick && seen.lastTick.ticks >= 1, 'immediate:true ticks once right away');
     watch.stop();
   }
 

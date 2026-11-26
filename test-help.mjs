@@ -26,6 +26,7 @@ let gets = 0;
 let posts = 0;
 const postedBodies = [];
 let mode = 'ok'; // ok | brokenForm | wrongBoard
+let resultPage = null; // an override for the post-submit page
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let body = '';
@@ -35,7 +36,7 @@ const server = createServer((req, res) => {
     if (req.method === 'POST') {
       posts += 1;
       postedBodies.push(body);
-      return send(RESULT_PAGE);
+      return send(resultPage || RESULT_PAGE);
     }
     gets += 1;
     if (url.pathname === '/forum.php' && url.searchParams.get('action') === 'newthread') {
@@ -132,6 +133,39 @@ try {
     assert.equal(gets, before.gets, 'a duplicate is rejected before any request');
     assert.equal(posts, before.posts, 'a duplicate never posts twice');
     assert.match(again.message, /已经发布/);
+  }
+
+  // ── posted, but the result page has no thread link ─────────────────────
+  // The thread exists on the site at this point. Forgetting it would defeat
+  // the dedupe (a retry posts a twin → batch-posting territory) and the
+  // watcher would never find its attachments. So the ledger keeps a pending
+  // row that still blocks the same content, and the tool says so plainly.
+  {
+    const dir = await freshDir('help-notid');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    resultPage = '<html><body>' + UM + '<div>发表成功</div><p>主题正在审核中</p></body></html>';
+    try {
+      const before = { gets, posts };
+      const result = await H.publishHelp(dir, { title: '求一篇待审核的文献', body: BODY }, { base });
+      assert.equal(posts - before.posts, 1, 'the post really happened');
+      assert.equal(result.ok, true, 'the submission itself succeeded');
+      assert.equal(result.status, 'published_pending');
+      assert.equal(result.tid, null);
+      assert.match(result.message, /待确认|审核/, 'the message tells the user to confirm by hand');
+
+      const state = await Store.readState(dir);
+      assert.equal(state.published.length, 1, 'the submission is still recorded');
+      assert.equal(state.published[0].pending, true);
+      assert.equal(state.published[0].tid, undefined);
+
+      // The dedupe still holds: the same content is never posted twice.
+      const after = { gets, posts };
+      const again = await H.publishHelp(dir, { title: '求一篇待审核的文献', body: BODY }, { base });
+      assert.equal(again.status, 'duplicate');
+      assert.equal(posts, after.posts, 'a pending row still blocks a retry');
+    } finally {
+      resultPage = null;
+    }
   }
 
   // ── drifted form (no formhash): site_changed, zero POST ───────────────

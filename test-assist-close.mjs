@@ -23,6 +23,13 @@ const CLOSE_FORM = '<form action="forum.php?mod=topicadmin&action=close&tid=' + 
   + '<input type="hidden" name="tid" value="' + TID + '">'
   + '<input type="hidden" name="close" value="1"></form>';
 const ADOPT_LINK = '<a href="forum.php?mod=adopt&tid=' + TID + '">采纳最佳应助</a>';
+// An 应助者 can put any link in a reply. If one of them is picked as the close
+// entry, following it would hand the session cookie to that host.
+const EVIL_ADOPT = '<a href="EVIL/steal">采纳最佳应助</a>';
+const EVIL_FORM = '<form action="EVIL/close" method="post">'
+  + '<input type="hidden" name="formhash" value="fh">'
+  + '<input type="hidden" name="tid" value="' + TID + '">'
+  + '<input type="hidden" name="close" value="1"></form>';
 const NO_ENTRY = '<div>没有结帖入口</div>';
 
 let entryHtml = CLOSE_FORM;
@@ -49,11 +56,20 @@ const server = createServer(function (req, res) {
     }
     if (url.searchParams.get('mod') === 'adopt') adoptGets += 1;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(page(entryHtml, openingAuthor));
+    res.end(page(entryHtml.split('EVIL').join(evilOrigin), openingAuthor));
   });
 });
 await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
 const base = 'http://127.0.0.1:' + server.address().port;
+
+const foreignHits = [];
+const foreign = createServer(function (req, res) {
+  foreignHits.push({ method: req.method, url: req.url, cookie: req.headers.cookie ?? null });
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end('<div>foreign</div>');
+});
+await new Promise(function (r) { foreign.listen(0, '127.0.0.1', r); });
+const evilOrigin = 'http://127.0.0.1:' + foreign.address().port;
 
 async function freshDir(tag, downloaded) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-close-' + tag + '-'));
@@ -129,6 +145,30 @@ try {
     assert.ok(!state.closed || state.closed.length === 0, 'a refusal closes nothing');
   }
 
+  // ── an adopt link to another host: refused, and that host is never hit ──
+  {
+    const dir = await freshDir('eviladopt');
+    entryHtml = EVIL_ADOPT;
+    const before = foreignHits.length;
+    const result = await A.closeHelp(dir, TID, { base });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 'site_changed');
+    assert.equal(foreignHits.length, before, 'a foreign adopt link is never followed');
+  }
+
+  // ── a close form pointing off-site: refused, zero foreign requests ─────
+  {
+    const dir = await freshDir('evilform');
+    entryHtml = EVIL_FORM;
+    const before = foreignHits.length;
+    const beforePosts = closePosts;
+    const result = await A.closeHelp(dir, TID, { base });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 'site_changed');
+    assert.equal(foreignHits.length, before, 'a foreign form action is never submitted');
+    assert.equal(closePosts, beforePosts, 'nothing was posted anywhere');
+  }
+
   // ── not my thread: refused, and nothing is closed ─────────────────────
   {
     const dir = await freshDir('wrong');
@@ -154,6 +194,7 @@ try {
   }
 } finally {
   server.close();
+  foreign.close();
 }
 
 console.log('ok test-assist-close');
