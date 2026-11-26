@@ -1,0 +1,92 @@
+// Task 13: the panel client half. Static checks plus a loader stub.
+// Run: node test-client.mjs   (no browser, no React installed)
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const SRC = await readFile(new URL('./client.js', import.meta.url), 'utf8');
+
+// ── the four bridge endpoints the panel is allowed to talk to ────────────
+for (const path of ['/api/dsh-muchong/status', '/api/dsh-muchong/cookie', '/api/dsh-muchong/diagnose', '/api/dsh-muchong/settings']) {
+  assert.ok(SRC.includes(path), 'client.js must reference ' + path);
+}
+
+// ── a shipped panel never writes to the console ──────────────────────────
+assert.ok(!/console\.log\s*\(/.test(SRC), 'no console.log in shipped client code');
+
+// ── user-facing text must not leak forum jargon ──────────────────────────
+for (const jargon of ['formhash', 'aid=', 'creditsubmit']) {
+  assert.ok(!SRC.includes(jargon), 'client.js must not contain the site term ' + jargon);
+}
+
+// ── the cookie field is masked ───────────────────────────────────────────
+assert.ok(SRC.includes('type: \'password\'') || SRC.includes('type: "password"'), 'the cookie input is type=password');
+
+// ── factory shape: a slots plugin whose main slot renders a component ────
+const h = (type, props, ...children) => ({ type, props: props || {}, children });
+const reactStub = {
+  createElement: h,
+  Fragment: 'fragment',
+  useState: (v) => [typeof v === 'function' ? v() : v, () => {}],
+  useEffect: () => {},
+  useCallback: (fn) => fn,
+  useMemo: (fn) => fn(),
+  useRef: (v) => ({ current: v }),
+};
+
+let loaded = null;
+globalThis.window = {
+  __ModuleLoader__: {
+    load(def) { loaded = def; },
+  },
+};
+await import('./client.js');
+assert.ok(loaded, 'client.js registers itself with the module loader');
+assert.equal(loaded.id, 'dsh-muchong');
+assert.equal(typeof loaded.factory, 'function');
+
+const requireStub = (name) => {
+  if (name === 'react') return reactStub;
+  throw new Error('unexpected module: ' + name);
+};
+const plugin = loaded.factory(requireStub);
+assert.ok(plugin && typeof plugin === 'object', 'the factory returns a plugin object');
+assert.deepEqual(plugin.inject, ['slots']);
+assert.equal(typeof plugin.apply, 'function');
+
+// Applying it against a fake slots service must register a main page, one
+// sidebar entry, and must not throw when the browser APIs are absent.
+const registered = [];
+const makeCtx = () => ({
+  effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {}; },
+  get() { return undefined; },
+  slots: {
+    inject(_slot, generator) {
+      const it = generator();
+      let step = it.next();
+      while (!step.done) step = it.next();
+    },
+    register(options, component) {
+      registered.push({ options, component });
+      return () => {};
+    },
+  },
+});
+plugin.apply(makeCtx());
+
+const main = registered.find((r) => r.options && r.options.name === 'main');
+assert.ok(main, 'the main page is registered');
+assert.equal(typeof main.component, 'function', 'the main slot renders a component');
+const sidebar = registered.find((r) => r.options && r.options.name === 'sidebar.panellist');
+assert.ok(sidebar, 'a sidebar entry is registered');
+
+// Rendering the main page once must produce a tree without throwing.
+const tree = main.component({});
+assert.ok(tree && typeof tree === 'object');
+
+// ── locale files exist and carry the same keys ───────────────────────────
+const zh = JSON.parse(await readFile(new URL('./locale/zh.json', import.meta.url), 'utf8'));
+const en = JSON.parse(await readFile(new URL('./locale/en.json', import.meta.url), 'utf8'));
+assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort(), 'locale keys match');
+assert.equal(typeof zh.title, 'string');
+
+console.log('ok test-client');

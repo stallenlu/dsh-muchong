@@ -1,0 +1,602 @@
+/* dsh-muchong · 面板客户端 —— 账号 / 能力 / 诊断 三栏
+ *
+ * 这个文件跑在浏览器里，只跟宿主同源桥（/api/dsh-muchong/*）说话：
+ * Cookie 从不经过这里，它只显示 8 位指纹。
+ *
+ * 两条约束（踩过坑，别再改回去）：
+ *   1. factory 只拿到 require。样式只能自己建 <style> 塞进 document.head。
+ *   2. 宿主把深色覆盖声明在 body[data-ds-dark-theme] 上，不是 :root。
+ *      变量映射必须挂在 body 与 .dsm-root 上，挂 :root 的话暗色会静默用亮色兜底。
+ */
+window.__ModuleLoader__.load({
+  id: "dsh-muchong",
+  factory(require) {
+    const React = require("react");
+    const h = React.createElement;
+    const useState = React.useState;
+    const useEffect = React.useEffect;
+    const useCallback = React.useCallback;
+
+    const PANEL_ID = "muchong";
+
+    /* 桥接端点：面板只被允许说这几句话 */
+    const API = {
+      status: "/api/dsh-muchong/status",
+      cookie: "/api/dsh-muchong/cookie",
+      diagnose: "/api/dsh-muchong/diagnose",
+      settings: "/api/dsh-muchong/settings",
+      checkin: "/api/dsh-muchong/checkin",
+      ping: "/api/dsh-muchong/ping",
+    };
+
+    const POLL_CHOICES = [0, 5, 10, 15, 30, 60];
+
+    /* ───────────────────────── 文案 ───────────────────────── */
+
+    const ZH = {
+      title: "小木虫互助",
+      subtitle: "领取本人每日积分 · 发一条文献求助 · 应助到了自动下载并结帖",
+      accountTitle: "账号",
+      accountHint: "Cookie 只加密保存在本机，面板只能看到 8 位指纹，永远不会显示原文。",
+      cookiePlaceholder: "粘贴浏览器里小木虫的整段 Cookie",
+      save: "保存",
+      clear: "清除",
+      refresh: "刷新状态",
+      badgeIn: "已导入 Cookie",
+      badgeOut: "未导入 Cookie",
+      fingerprint: "指纹 ",
+      capTitle: "能力",
+      checkinLabel: "每天自动领取积分",
+      checkinHint: "打开后，插件在后台按下面的频率顺手领取；同一天不会重复领。",
+      checkinNow: "立即领取积分",
+      pollLabel: "检查应助的频率",
+      pollHint: "只检查你自己发的那条求助帖，频率是固定档位，不能随便填。",
+      everyMinutes: "每 {n} 分钟检查一次",
+      off: "关闭（只在手动运行时检查）",
+      diagTitle: "诊断",
+      diagHint: "先导入 Cookie，再跑一次诊断。诊断没通过之前，发帖、下载、结帖都不会真的发请求。",
+      diagRun: "运行结构诊断",
+      diagCopy: "复制诊断结论",
+      diagCopyOk: "诊断结论已复制，可以直接贴给别人看。",
+      diagNever: "还没有跑过诊断。",
+      diagOk: "可以正常使用",
+      diagBad: "有环节没通过",
+      loading: "读取中…",
+      unofficial: "非官方插件，与站点运营方无关",
+      footer: "只作用于本人账号与本人求助帖；不刷应助、不回帖、不转金币。",
+      needCookie: "请先导入 Cookie。",
+      saved: "已保存。",
+      cleared: "已清除本机保存的 Cookie。",
+      checkinDone: "已处理。",
+    };
+
+    const EN = {
+      title: "Muchong Helper",
+      subtitle: "Claim your daily credit, post one literature request, then download and close it automatically",
+      accountTitle: "Account",
+      accountHint: "The cookie is encrypted on this machine. The panel only ever sees an 8-character fingerprint.",
+      cookiePlaceholder: "Paste the full muchong cookie from your browser",
+      save: "Save",
+      clear: "Clear",
+      refresh: "Refresh status",
+      badgeIn: "Cookie imported",
+      badgeOut: "No cookie",
+      fingerprint: "Fingerprint ",
+      capTitle: "Capabilities",
+      checkinLabel: "Claim the daily credit automatically",
+      checkinHint: "While on, the plugin claims it in the background at the rate below, never twice a day.",
+      checkinNow: "Claim credit now",
+      pollLabel: "How often to check for answers",
+      pollHint: "Only your own request thread is checked, at a fixed set of intervals.",
+      everyMinutes: "Check every {n} minutes",
+      off: "Off (manual runs only)",
+      diagTitle: "Diagnostics",
+      diagHint: "Import the cookie, then run diagnostics. Until it passes, posting, downloading and closing make no network writes.",
+      diagRun: "Run diagnostics",
+      diagCopy: "Copy diagnostic summary",
+      diagCopyOk: "Diagnostic summary copied.",
+      diagNever: "Diagnostics have not run yet.",
+      diagOk: "Usable",
+      diagBad: "Something did not pass",
+      loading: "Loading…",
+      unofficial: "Unofficial plugin, not affiliated with the site operator",
+      footer: "Only your own account and your own request thread: no answer farming, no replies, no credit transfer.",
+      needCookie: "Import the cookie first.",
+      saved: "Saved.",
+      cleared: "The saved cookie has been removed.",
+      checkinDone: "Done.",
+    };
+
+    function pickDict(locale) {
+      let tag = "";
+      try {
+        if (typeof locale === "string") tag = locale;
+        else if (locale && typeof locale.current === "string") tag = locale.current;
+        else if (locale && typeof locale.get === "function") tag = String(locale.get() || "");
+      } catch (e) {
+        tag = "";
+      }
+      if (!tag) return ZH;
+      return tag.toLowerCase().indexOf("zh") === 0 ? ZH : EN;
+    }
+
+    function fill(text, n) {
+      return String(text).replace("{n}", String(n));
+    }
+
+    /* ───────────────────────── 样式 ───────────────────────── */
+
+    const CSS = `
+body, .dsm-root {
+  --dsm-text: var(--dsw-alias-text, #1f2329);
+  --dsm-muted: var(--dsw-alias-textSecondary, #6b7280);
+  --dsm-card: var(--dsw-alias-surface2, #f7f8fa);
+  --dsm-line: var(--dsw-alias-line, #e5e7eb);
+  --dsm-fill: var(--dsw-alias-primaryFill, #2563eb);
+  --dsm-fg: var(--dsw-alias-primaryFg, #ffffff);
+  --dsm-ok: #22c55e;
+  --dsm-warn: #f59e0b;
+  --dsm-bad: #f43f5e;
+  --dsm-info: #06b6d4;
+  --dsm-sm: 8px;
+  --dsm-md: 12px;
+}
+.dsm-root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 20px;
+  color: var(--dsm-text);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.dsm-head { display: flex; flex-direction: column; gap: 4px; }
+.dsm-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: 0.2px; }
+.dsm-sub { color: var(--dsm-muted); font-size: 13px; }
+.dsm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; align-items: start; }
+.dsm-card {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 16px; border: 1px solid var(--dsm-line);
+  border-radius: 12px; background: var(--dsm-card);
+  min-width: 0;
+}
+.dsm-card-head { display: flex; align-items: center; gap: 8px; }
+.dsm-card-title { margin: 0; font-size: 14px; font-weight: 600; }
+.dsm-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dsm-hint { color: var(--dsm-muted); font-size: 12.5px; margin: 0; }
+.dsm-input {
+  width: 100%; box-sizing: border-box; padding: 9px 11px;
+  border: 1px solid var(--dsm-line); border-radius: var(--dsm-sm);
+  background: var(--dsm-fill-surface, transparent); color: var(--dsm-text);
+  font-size: 13px; font-family: inherit;
+}
+.dsm-input:focus { outline: 2px solid var(--dsm-info); outline-offset: 1px; }
+.dsm-select {
+  padding: 8px 10px; border: 1px solid var(--dsm-line);
+  border-radius: var(--dsm-sm); background: transparent; color: var(--dsm-text);
+  font-size: 13px; font-family: inherit;
+}
+.dsm-btn {
+  padding: 8px 14px; border-radius: var(--dsm-sm); cursor: pointer;
+  border: 1px solid var(--dsm-line); background: transparent;
+  color: var(--dsm-text); font-size: 13px; font-family: inherit;
+}
+.dsm-btn:hover { border-color: var(--dsm-info); }
+.dsm-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.dsm-btn-primary { background: var(--dsm-fill); color: var(--dsm-fg); border-color: transparent; }
+.dsm-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600;
+  border: 1px solid transparent;
+}
+.dsm-badge-ok { color: var(--dsm-ok); border-color: var(--dsm-ok); }
+.dsm-badge-warn { color: var(--dsm-warn); border-color: var(--dsm-warn); }
+.dsm-badge-bad { color: var(--dsm-bad); border-color: var(--dsm-bad); }
+.dsm-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.dsm-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.dsm-item { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.dsm-mark { flex: 0 0 auto; font-weight: 700; }
+.dsm-mark-ok { color: var(--dsm-ok); }
+.dsm-mark-bad { color: var(--dsm-bad); }
+.dsm-mark-warn { color: var(--dsm-warn); }
+.dsm-notice {
+  padding: 9px 12px; border-radius: var(--dsm-sm);
+  border: 1px solid var(--dsm-line); background: var(--dsm-card); font-size: 13px;
+}
+.dsm-notice-bad { border-color: var(--dsm-bad); color: var(--dsm-bad); }
+.dsm-notice-ok { border-color: var(--dsm-ok); }
+.dsm-foot { color: var(--dsm-muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+`;
+
+    function insertStyles() {
+      if (typeof document === "undefined" || !document.head) return () => {};
+      const existing = document.getElementById("dsm-style");
+      if (existing) return () => {};
+      const el = document.createElement("style");
+      el.id = "dsm-style";
+      el.textContent = CSS;
+      document.head.appendChild(el);
+      return () => {
+        try {
+          if (el.parentNode) el.parentNode.removeChild(el);
+        } catch (e) {
+          /* already gone */
+        }
+      };
+    }
+
+    /* ───────────────────────── 桥接调用 ───────────────────────── */
+
+    function bridgeUrl(path) {
+      try {
+        return new URL(path, document.baseURI).toString();
+      } catch (e) {
+        return path;
+      }
+    }
+
+    async function call(path, init) {
+      const options = Object.assign(
+        {
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+        },
+        init || {},
+      );
+      const res = await fetch(bridgeUrl(path), options);
+      const text = await res.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch (e) {
+        json = null;
+      }
+      if (!json) throw new Error("面板桥返回了无法解析的内容（HTTP " + res.status + "）");
+      if (!res.ok || json.ok === false) {
+        throw new Error(json.message || "请求失败（HTTP " + res.status + "）");
+      }
+      return json;
+    }
+
+    /* ───────────────────────── 三栏面板 ───────────────────────── */
+
+    function MuchongPanel(props) {
+      const t = (props && props.dict) || ZH;
+      const [status, setStatus] = useState(null);
+      const [busy, setBusy] = useState("");
+      const [notice, setNotice] = useState(null);
+      const [cookieText, setCookieText] = useState("");
+      const [diag, setDiag] = useState(null);
+      const [poll, setPoll] = useState(5);
+      const [checkinOn, setCheckinOn] = useState(true);
+
+      const loadStatus = useCallback(
+        async (live) => {
+          setBusy(live ? "status" : "init");
+          try {
+            const json = await call(API.status + (live ? "?live=1" : ""), { method: "GET" });
+            setStatus(json);
+            if (typeof json.pollMinutes === "number") setPoll(json.pollMinutes);
+            if (typeof json.checkinEnabled === "boolean") setCheckinOn(json.checkinEnabled);
+          } catch (err) {
+            setNotice({ kind: "bad", text: err.message });
+          } finally {
+            setBusy("");
+          }
+        },
+        [],
+      );
+
+      useEffect(() => {
+        loadStatus(false);
+      }, []);
+
+      const saveCookie = async () => {
+        if (!cookieText.trim()) {
+          setNotice({ kind: "bad", text: t.needCookie });
+          return;
+        }
+        setBusy("cookie");
+        try {
+          const json = await call(API.cookie, { method: "POST", body: JSON.stringify({ cookie: cookieText.trim() }) });
+          setCookieText("");
+          setNotice({ kind: "ok", text: json.message || t.saved });
+          await loadStatus(false);
+        } catch (err) {
+          setNotice({ kind: "bad", text: err.message });
+        } finally {
+          setBusy("");
+        }
+      };
+
+      const clearCookie = async () => {
+        setBusy("cookie");
+        try {
+          const json = await call(API.cookie, { method: "DELETE" });
+          setNotice({ kind: "ok", text: json.message || t.cleared });
+          await loadStatus(false);
+        } catch (err) {
+          setNotice({ kind: "bad", text: err.message });
+        } finally {
+          setBusy("");
+        }
+      };
+
+      const runCheckin = async () => {
+        setBusy("checkin");
+        try {
+          const json = await call(API.checkin, { method: "POST", body: JSON.stringify({}) });
+          setNotice({ kind: "ok", text: json.message || t.checkinDone });
+          await loadStatus(true);
+        } catch (err) {
+          setNotice({ kind: "bad", text: err.message });
+        } finally {
+          setBusy("");
+        }
+      };
+
+      const saveSettings = async (patch) => {
+        try {
+          const json = await call(API.settings, { method: "POST", body: JSON.stringify(patch) });
+          if (typeof json.pollMinutes === "number") setPoll(json.pollMinutes);
+          if (typeof json.checkinEnabled === "boolean") setCheckinOn(json.checkinEnabled);
+          setNotice({ kind: "ok", text: json.message || t.saved });
+        } catch (err) {
+          setNotice({ kind: "bad", text: err.message });
+        }
+      };
+
+      const runDiagnose = async () => {
+        setBusy("diag");
+        try {
+          const json = await call(API.diagnose, { method: "POST", body: JSON.stringify({}) });
+          setDiag(json);
+          setNotice({ kind: json.ok ? "ok" : "bad", text: json.message });
+          await loadStatus(false);
+        } catch (err) {
+          setNotice({ kind: "bad", text: err.message });
+        } finally {
+          setBusy("");
+        }
+      };
+
+      const copyDiag = async () => {
+        const sections = (diag && diag.sections) || [];
+        const lines = sections.map(function (s) {
+          const mark = s.found ? "[通过] " : "[未通过] ";
+          return mark + s.title + "：" + s.note;
+        });
+        const text = (diag && diag.message ? diag.message + "\n" : "") + lines.join("\n");
+        try {
+          if (typeof navigator !== "undefined" && navigator.clipboard) {
+            await navigator.clipboard.writeText(text);
+            setNotice({ kind: "ok", text: t.diagCopyOk });
+            return;
+          }
+        } catch (e) {
+          /* fall through to the notice below */
+        }
+        setNotice({ kind: "bad", text: "复制失败，请手动选择下面的诊断结论。" });
+      };
+
+      const s = status || {};
+      const loggedIn = s.loggedIn === true;
+      const badgeClass = loggedIn ? "dsm-badge dsm-badge-ok" : "dsm-badge dsm-badge-warn";
+      const sections = (diag && diag.sections) || [];
+      const diagOk = diag ? diag.ok === true : false;
+
+      return h(
+        "div",
+        { className: "dsm-root" },
+        h(
+          "div",
+          { className: "dsm-head" },
+          h("h2", { className: "dsm-title" }, t.title),
+          h("div", { className: "dsm-sub" }, t.subtitle),
+        ),
+
+        notice
+          ? h(
+              "div",
+              { className: notice.kind === "bad" ? "dsm-notice dsm-notice-bad" : "dsm-notice dsm-notice-ok" },
+              notice.text,
+            )
+          : null,
+
+        h(
+          "div",
+          { className: "dsm-grid" },
+
+          /* ── 账号 ─────────────────────────────────────────────── */
+          h(
+            "section",
+            { className: "dsm-card" },
+            h("div", { className: "dsm-card-head" }, h("h3", { className: "dsm-card-title" }, t.accountTitle)),
+            h(
+              "div",
+              { className: "dsm-row" },
+              h("span", { className: badgeClass }, loggedIn ? t.badgeIn : t.badgeOut),
+              s.fingerprint ? h("span", { className: "dsm-hint" }, t.fingerprint + s.fingerprint) : null,
+            ),
+            h("p", { className: "dsm-hint" }, s.message || t.accountHint),
+            h("input", {
+              className: "dsm-input",
+              type: "password",
+              value: cookieText,
+              placeholder: t.cookiePlaceholder,
+              autoComplete: "off",
+              spellCheck: false,
+              onChange: (e) => setCookieText(e.target.value),
+            }),
+            h(
+              "div",
+              { className: "dsm-row" },
+              h("button", { className: "dsm-btn dsm-btn-primary", onClick: saveCookie, disabled: busy === "cookie" }, t.save),
+              h("button", { className: "dsm-btn", onClick: clearCookie, disabled: busy === "cookie" }, t.clear),
+              h("button", { className: "dsm-btn", onClick: () => loadStatus(true), disabled: busy === "status" }, t.refresh),
+            ),
+            h("p", { className: "dsm-hint" }, t.accountHint),
+          ),
+
+          /* ── 能力 ─────────────────────────────────────────────── */
+          h(
+            "section",
+            { className: "dsm-card" },
+            h("div", { className: "dsm-card-head" }, h("h3", { className: "dsm-card-title" }, t.capTitle)),
+            h(
+              "label",
+              { className: "dsm-switch" },
+              h("input", {
+                type: "checkbox",
+                checked: checkinOn,
+                onChange: (e) => saveSettings({ checkinEnabled: e.target.checked }),
+              }),
+              t.checkinLabel,
+            ),
+            h("p", { className: "dsm-hint" }, t.checkinHint),
+            h(
+              "div",
+              { className: "dsm-row" },
+              h("button", { className: "dsm-btn dsm-btn-primary", onClick: runCheckin, disabled: busy === "checkin" }, t.checkinNow),
+            ),
+            h("p", { className: "dsm-hint" }, t.pollLabel),
+            h(
+              "select",
+              {
+                className: "dsm-select",
+                value: poll,
+                onChange: (e) => saveSettings({ pollMinutes: Number(e.target.value) }),
+              },
+              POLL_CHOICES.map((n) =>
+                h("option", { key: String(n), value: n }, n === 0 ? t.off : fill(t.everyMinutes, n)),
+              ),
+            ),
+            h("p", { className: "dsm-hint" }, t.pollHint),
+          ),
+
+          /* ── 诊断 ─────────────────────────────────────────────── */
+          h(
+            "section",
+            { className: "dsm-card" },
+            h(
+              "div",
+              { className: "dsm-card-head" },
+              h("h3", { className: "dsm-card-title" }, t.diagTitle),
+              diag
+                ? h(
+                    "span",
+                    { className: diagOk ? "dsm-badge dsm-badge-ok" : "dsm-badge dsm-badge-bad" },
+                    diagOk ? t.diagOk : t.diagBad,
+                  )
+                : null,
+            ),
+            h("p", { className: "dsm-hint" }, t.diagHint),
+            h(
+              "div",
+              { className: "dsm-row" },
+              h("button", { className: "dsm-btn dsm-btn-primary", onClick: runDiagnose, disabled: busy === "diag" }, t.diagRun),
+              h("button", { className: "dsm-btn", onClick: copyDiag, disabled: !diag }, t.diagCopy),
+            ),
+            sections.length
+              ? h(
+                  "ul",
+                  { className: "dsm-list" },
+                  sections.map((sec, i) =>
+                    h(
+                      "li",
+                      { className: "dsm-item", key: String(i) },
+                      h(
+                        "span",
+                        { className: sec.found ? "dsm-mark dsm-mark-ok" : "dsm-mark dsm-mark-bad" },
+                        sec.found ? "✓" : "—",
+                      ),
+                      h("span", null, h("b", null, sec.title + "："), sec.note),
+                    ),
+                  ),
+                )
+              : h("p", { className: "dsm-hint" }, t.diagNever),
+          ),
+        ),
+
+        h(
+          "div",
+          { className: "dsm-foot" },
+          h("span", null, t.footer),
+          h("span", null, t.unofficial),
+        ),
+      );
+    }
+
+    function PanelIcon(props) {
+      const px = props && typeof props.size === "number" ? props.size : 16;
+      return h(
+        "svg",
+        {
+          viewBox: "0 0 24 24",
+          width: px,
+          height: px,
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 1.7,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": true,
+        },
+        h("path", { d: "M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z" }),
+        h("path", { d: "M8 7.5h7M8 11h5" }),
+        h("path", { d: "M9 17.5l1.8 1.8 3.7-3.7" }),
+      );
+    }
+
+    return {
+      inject: ["slots"],
+      apply(ctx) {
+        // 这个 bundle 在启动关键路径上：这里抛异常等于整个面板都不出现。
+        // 装饰性面板必须能退化成「没有这个标签页」，而不是「没有界面」。
+        try {
+          const locale = typeof ctx.get === "function" ? ctx.get("locale") : undefined;
+          const dict = pickDict(locale);
+
+          ctx.effect(() => {
+            const off = insertStyles();
+            return () => {
+              try {
+                off();
+              } catch (e) {
+                /* already gone */
+              }
+            };
+          }, "dsh-muchong: styles");
+
+          const register = (slot, options, component, label) => {
+            try {
+              ctx.slots.inject(slot, function* () {
+                try {
+                  yield ctx.slots.register(options, component);
+                } catch (error) {
+                  console.error("dsh-muchong: failed to register " + label, error);
+                }
+              });
+            } catch (error) {
+              console.error("dsh-muchong: inject " + label, error);
+            }
+          };
+
+          register(
+            "sidebar.panellist",
+            { name: "sidebar.panellist", id: PANEL_ID, order: 62, label: () => dict.title },
+            (p) => h(PanelIcon, { size: p && p.size }),
+            "sidebar entry",
+          );
+
+          register("main", { name: "main", key: PANEL_ID }, () => h(MuchongPanel, { dict }), "main page");
+        } catch (error) {
+          console.error("dsh-muchong: failed to mount", error);
+        }
+      },
+    };
+  },
+});

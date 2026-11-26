@@ -119,12 +119,21 @@ try {
     assert.equal(r.status, 403);
   }
 
+
   // ── delete the cookie: gone from the store ───────────────────────────
   {
     const r = await call('DELETE', '/api/dsh-muchong/cookie');
     assert.equal(r.status, 200);
     assert.equal(r.json.ok, true);
     assert.equal(await Store.loadCookie(dir), null);
+  }
+  // ── the panel's "claim now" button goes through the bridge, but with no
+  //    cookie it must refuse locally instead of reaching the site ────────
+  {
+    const r = await call('POST', '/api/dsh-muchong/checkin', {});
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ok, false);
+    assert.ok(/Cookie/i.test(r.json.message), 'it tells the user to import a cookie first');
   }
 
   // ── no-store on every answer ─────────────────────────────────────────
