@@ -131,14 +131,19 @@ try {
     assert.equal(closePosts, beforePosts, 'no form post when there is no form');
   }
 
-  // ── neither entry: site_changed, and never a reply as a fallback ──────
+  // ── neither entry: not_supported, and never a reply as a fallback ─────
+  // The live board (observed 2026-11-27) exposes no closing or rating control:
+  // misc.php?action=rate answers 未定义操作 for every parameter shape and the
+  // owner's own thread carries only 回复/编辑/通知版主处理. The honest answer is
+  // "do it in the browser", not a fabricated entry point.
   {
     const dir = await freshDir('none');
     entryHtml = NO_ENTRY;
     const beforeReply = replyHits;
     const result = await A.closeHelp(dir, TID, { base });
     assert.equal(result.ok, false);
-    assert.equal(result.status, 'site_changed');
+    assert.equal(result.status, 'not_supported');
+    assert.match(result.message, /网页|浏览器|评分/, 'the message tells the user where to finish it: ' + result.message);
     assert.equal(replyHits, beforeReply, 'never falls back to posting a reply');
 
     const state = await Store.readState(dir);

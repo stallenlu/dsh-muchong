@@ -17,6 +17,25 @@ const PDF_ONE = Buffer.from('%PDF-1.4 one', 'latin1');
 const PDF_TWO = Buffer.from('%PDF-1.4 two', 'latin1');
 
 const UM = '<div id="um"><a href="home.php?mod=space-uid-42">zhangsan</a><a href="logging.php?action=logout">退出登录</a></div>';
+// A netdisk answer: the board's normal delivery. Toggle `linkAnswer` to render one
+// floor that carries a pan.baidu link and an 提取码 instead of any attachment.
+let linkAnswer = null;
+function linkReplyHtml() {
+  if (!linkAnswer) return '';
+  // Both floors are pid tbodies: the live board has no div.post at all, and mixing
+  // the two shapes on one page would make postSegments pick only one of them.
+  return '<tbody id="pid1"><tr class="pls_mind"><td class="pls_mind">'
+    + '<div class="pls_user" id="_avatar1"><h3><a href="space.php?uid=42">' + linkAnswer.owner + '</a></h3></div>'
+    + '<div class="pls_info"><em class="xmc_c9">2026-11-27 08:24:35</em></div>'
+    + '</td><td class="plc_mind"><div class="plc_Con"><div class="t_fsz">本人求助内容</div></div>'
+    + '<div class="plc_foot">1楼</div></td></tr></tbody>'
+    + '<tbody id="pid9"><tr class="pls_mind"><td class="pls_mind">'
+    + '<div class="pls_user" id="_avatar9"><h3><a href="space.php?uid=99">' + linkAnswer.author + '</a></h3></div>'
+    + '<div class="pls_info"><em class="xmc_c9">2026-11-27 08:31:02</em></div>'
+    + '</td><td class="plc_mind"><div class="plc_Con"><div class="t_fsz">'
+    + '通过网盘分享的文件：paper.pdf 链接: ' + linkAnswer.url + ' 提取码: ' + linkAnswer.code
+    + '</div></div><div class="plc_foot">9楼</div></td></tr></tbody>';
+}
 function threadPage(author, attachments) {
   const posts = attachments.map(function (att) {
     return '<div class="post" id="post_' + att.floor + '">'
@@ -27,7 +46,7 @@ function threadPage(author, attachments) {
   }).join('');
   return '<html><body>' + UM + '<div id="threadtitle">求文献：某综述</div>'
     + '<div class="post" id="post_1"><div class="authi"><a href="space-uid-42">' + author + '</a></div>'
-    + '<div class="t_f">本人求助内容</div></div>' + posts + '</body></html>';
+    + '<div class="t_f">本人求助内容</div></div>' + posts + linkReplyHtml() + '</body></html>';
 }
 
 const ATTACHMENTS = [
@@ -194,6 +213,38 @@ try {
     const state = await Store.readState(dir);
     assert.equal(state.downloaded.length, 1, 'a failed attachment is never recorded');
     assert.equal(state.downloaded[0].aid, 'abc+1');
+  }
+
+  // ── a netdisk answer: listed, but never downloaded or recorded ────────
+  // The literature board delivers through 网盘 links in the reply body, not
+  // forum attachments. The plugin must surface the link and refuse to pretend a
+  // file landed — writing it into the download ledger would break the close gate.
+  {
+    const dir = await freshDir('assist-link');
+    linkAnswer = { owner: 'zhangsan', author: 'yangweishan', url: 'https://pan.baidu.com/s/1q8hX0tvk4_uPW9X3Hkt9uQ?pwd=k8ty', code: 'k8ty' };
+    try {
+      const listed = await A.listReplies(dir, TID, { base });
+      assert.equal(listed.deliveries.length, 1, 'the netdisk link is reported: ' + JSON.stringify(listed.deliveries));
+      assert.equal(listed.deliveries[0].url, linkAnswer.url);
+      assert.equal(listed.deliveries[0].code, 'k8ty');
+      assert.match(listed.message, /网盘/, 'the message explains where the paper is: ' + listed.message);
+
+      const outDir = join(dir, 'out');
+      const beforeAtt = attachmentGets;
+      const result = await A.listReplies(dir, TID, { base });
+      assert.equal(result.deliveries.length, 1);
+      assert.equal(attachmentGets, beforeAtt, 'listing never fetches anything');
+
+      const down = await A.downloadAttachments(dir, { tid: TID, outDir }, { base });
+      assert.equal(down.status, 'link_only');
+      assert.equal(down.files.length, 0, 'a netdisk link is not a downloaded file');
+      assert.equal(down.deliveries[0].url, linkAnswer.url);
+
+      const state = await Store.readState(dir);
+      assert.equal(state.downloaded.length, 0, 'a link is never written into the download ledger');
+    } finally {
+      linkAnswer = null;
+    }
   }
 
   // ── no diagnosis: zero requests of any kind ───────────────────────────

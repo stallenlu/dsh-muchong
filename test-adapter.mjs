@@ -126,6 +126,56 @@ assert.equal(A.parseHelpForm('<html></html>').action, null);
 }
 assert.deepEqual(A.parseReplyList('<html></html>').replies, []);
 
+// ── real thread markup (observed 2026-11-27) ────────────────────────────────
+// The live board has no phpBB-style div.post / div.authi / div.t_f at all: each
+// floor is a <tbody id="pidN"> block, the author sits in div.pls_user > h3 > a,
+// floor+date sit in div.pls_info ("1楼 2013-09-01 20:52:56"), and the body is
+// div.t_fsz. The old selectors matched zero segments on every real thread, so
+// 应助 detection would have stayed permanently blind. A delivery on this board
+// is a netdisk link inside the reply (应助者必读: 上传到公共网络空间), not a
+// forum attachment, so both shapes have to be read.
+const REAL_REPLY_PAGE = [
+  '<html><body>',
+  '<tbody id="pid1">',
+  '<tr class="pls_mind"><td class="pls_mind">',
+  '<div class="pls_user" id="_avatar1"><h3><a href="space.php?uid=933428" class="xmc_red">stallenlu</a></h3>',
+  '<p class="xmc_c6"><a href="membertop.php">木虫之王</a></p></div>',
+  '</td><td class="plc_mind"><div class="plc_Con">',
+  '<h1 class="forum_Tit xmc_bm20">求助SCI论文1篇</h1>',
+  '<div class="t_fsz"><table><tr><td>文题: Exploring the health benefits</td></tr></table></div>',
+  '</div></td></tr>',
+  '<tr><td class="pls_foot"><div class="pls_info"><em><a href="viewthread_archive.php">2026-11-27 08:24:35</a></em></div></td>',
+  '<td class="plc_foot"><span class="xmc_fr">1楼</span></td></tr>',
+  '</tbody>',
+  '<tbody id="pid2">',
+  '<tr class="pls_mind"><td class="pls_mind">',
+  '<div class="pls_user" id="_avatar2"><h3><a href="space.php?uid=62307" class="xmc_red">杨惟善</a></h3></div>',
+  '</td><td class="plc_mind"><div class="plc_Con">',
+  '<div class="t_fsz"><table><tr><td>【答案】应助回帖<br>通过网盘分享的文件：10.1080@10408398.2024.2448768.pdf<br>链接: https://pan.baidu.com/s/1q8hX0tvk4_uPW9X3Hkt9uQ?pwd=k8ty 提取码: k8ty</td></tr></table></div>',
+  '</div></td></tr>',
+  '<tr><td class="pls_foot"><div class="pls_info"><em><a href="viewthread_archive.php">2026-11-27 08:31:02</a></em></div></td>',
+  '<td class="plc_foot"><span class="xmc_fr">2楼</span></td></tr>',
+  '</tbody>',
+  '</body></html>',
+].join('');
+{
+  const r = A.parseReplyList(REAL_REPLY_PAGE);
+  assert.equal(r.replies.length, 2, 'each pid tbody is one floor, got ' + r.replies.length);
+  assert.equal(r.replies[0].author, 'stallenlu', 'author comes from pls_user h3');
+  assert.equal(r.replies[0].floor, '1', 'floor comes from pls_info, not pid order');
+  assert.equal(r.replies[0].postedAt, '2026-11-27 08:24:35');
+  assert.ok(r.replies[0].text.includes('Exploring the health benefits'), 'body comes from t_fsz');
+  assert.equal(r.replies[1].author, '杨惟善');
+  assert.equal(r.replies[1].floor, '2');
+}
+{
+  const r = A.parseReplyList(REAL_REPLY_PAGE);
+  assert.equal(r.replies[1].links.length, 1, 'the netdisk link is captured');
+  assert.equal(r.replies[1].links[0].url, 'https://pan.baidu.com/s/1q8hX0tvk4_uPW9X3Hkt9uQ?pwd=k8ty');
+  assert.equal(r.replies[1].links[0].code, 'k8ty', 'the extraction code is captured alongside');
+  assert.equal(r.replies[0].links.length, 0);
+}
+
 // ── close entry ────────────────────────────────────────────────────────────
 {
   const c = A.parseCloseEntry(CLOSE_PAGE);
