@@ -93,6 +93,9 @@ const server = createServer((req, res) => {
     if ((url.pathname === '/bbs/post.php' || url.pathname === '/forum.php') && url.searchParams.get('action') === 'newthread') {
       if (mode === 'brokenForm') return send(formPage('forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes', false));
       if (mode === 'wrongBoard') return send(formPage('forum.php?mod=post&action=newthread&fid=159&topicsubmit=yes', true));
+      // The live board (2026-11-27) posts to /bbs/post.php with NO mod=post
+      // parameter. A gate that demands mod=post would refuse the real form.
+      if (mode === 'liveForm') return send(formPage('post.php?action=newthread&fid=158&logid=0&topicsubmit=yes&ajaxframe_div=div_newthread', true));
       return send(formPage('forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes', true));
     }
     if (url.pathname === '/f-158-1') {
@@ -498,6 +501,22 @@ try {
       assert.match(result.message, /formhash/);
       assert.equal(posts, before.posts, 'a drifted form is never posted to');
       assert.equal((await Store.readState(dir)).published.length, 0, 'nothing is recorded');
+    } finally {
+      mode = 'ok';
+    }
+  }
+
+  // ── the live /bbs/post.php form (no mod=post) is accepted ──────────────
+  {
+    const dir = await freshDir('help-liveform');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    mode = 'liveForm';
+    try {
+      const before = { gets, posts };
+      const result = await H.publishHelp(dir, { title: '求一篇真实表单形态的文献', body: BODY }, { base });
+      assert.equal(result.ok, true, 'the live post.php action is a valid literature board');
+      assert.notEqual(result.status, 'wrong_board');
+      assert.equal(posts - before.posts, 1, 'it posts exactly once');
     } finally {
       mode = 'ok';
     }
