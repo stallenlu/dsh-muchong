@@ -13,14 +13,52 @@ const Store = await import('./lib/store.mjs');
 const COOKIE = 'uchome_auth=TESTONLYDEADBEEF; uchome_sid=TESTONLYSID';
 const UM = '<div id="um"><a href="home.php?mod=space-uid-42">zhangsan</a><a href="logging.php?action=logout">退出登录</a></div>';
 
+// The live form's shape (2026-11-27): a category select with nothing
+// preselected, nine info fields, a reward box, and the radio/checkbox defaults
+// the board itself pre-ticks. A post that omits them is the rule-breaking
+// "文献信息不全" thread the board closes.
 function formPage(action, withFormhash) {
+  const info = [1, 2, 3, 4, 5, 6, 7, 9]
+    .map((n) => '<input type="text" name="info[' + n + ']" value="">').join('');
   return '<html><body>' + UM + '<form action="' + action + '" method="post">'
     + (withFormhash ? '<input type="hidden" name="formhash" value="fh-post">' : '')
     + '<input type="hidden" name="posttime" value="1700000000">'
+    + '<select name="newtypeid"><option value="0">---请选择分类---</option>'
+    + '<option value="369">期刊论文</option><option value="370">会议论文</option></select>'
+    + info
+    + '<select name="info[8]"><option value="请选择">请选择</option>'
+    + '<option value="其它外文期刊">其它外文期刊</option></select>'
+    + '<input type="text" name="helpcredit" value="5">'
+    + '<input type="radio" name="threadtype" value="2" checked>'
+    + '<input type="radio" name="threadtype" value="1">'
+    + '<input type="checkbox" name="isfollow" value="1" checked>'
+    + '<input type="checkbox" name="sendflower" value="50">'
+    + '<input type="checkbox" name="disabledbox" value="1" checked disabled>'
+    + '<button type="button" name="tmp[]" value="上传图片">上传图片</button>'
     + '<textarea name="message"></textarea></form></body></html>';
 }
 const RESULT_PAGE = '<html><body>' + UM + '<div>发表成功，正在转到主题页</div>'
   + '<a href="t-15060481-1-1.html">查看帖子</a></body></html>';
+
+// A Crossref work record, served from the same fake host so the lookup path is
+// exercised offline too. The DOI it answers to is a fixture, not a real one.
+const XREF_DOI = '10.1234/fixture.2024.001';
+const XREF = {
+  status: 'ok',
+  message: {
+    DOI: XREF_DOI,
+    type: 'journal-article',
+    title: ['Stability of perovskite solar cells: a review'],
+    'container-title': ['Advanced Materials'],
+    publisher: 'Wiley',
+    author: [{ given: 'Smith', family: 'J' }, { given: 'Li', family: 'W' }],
+    volume: '36',
+    issue: '4',
+    page: '2200123',
+    issued: { 'date-parts': [[2024, 2, 1]] },
+  },
+};
+let xrefGets = 0;
 
 let gets = 0;
 let posts = 0;
@@ -68,6 +106,11 @@ const server = createServer((req, res) => {
       return send(threadPage(threadAuthor));
     }
     if (url.pathname === '/notice.php') return send('<html><body>' + UM + '<h1>论坛公告</h1></body></html>');
+    if (url.pathname.startsWith('/xr/works/')) {
+      xrefGets += 1;
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(XREF));
+    }
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('nope');
   });
@@ -77,6 +120,15 @@ const base = 'http://127.0.0.1:' + server.address().port;
 
 const TITLE = '求一篇关于钙钛矿太阳能电池稳定性的综述';
 const BODY = '题名：Stability of perovskite solar cells: a review。作者 Smith 等，2024 年，Advanced Materials。感谢应助。';
+// The citation the caller (or a DOI lookup) supplies for the structured fields.
+// The thread subject doubles as 文题, so the fixture deliberately has no
+// separate title key — resolveDraft derives 文题 from the subject.
+const CITE = {
+  authors: 'Smith J, Li W',
+  journal: 'Advanced Materials',
+  year: '2024',
+  doi: '10.1002/adma.202401234',
+};
 
 async function freshDir(prefix) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-' + prefix + '-'));
@@ -118,7 +170,7 @@ try {
     const dir = await freshDir('help-publish');
     await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
     const before = { gets, posts };
-    const result = await H.publishHelp(dir, { title: TITLE, body: BODY }, { base });
+    const result = await H.publishHelp(dir, { title: TITLE, body: BODY, ...CITE }, { base });
 
     assert.equal(result.ok, true);
     assert.equal(result.status, 'published');
@@ -134,13 +186,60 @@ try {
     assert.ok(fields.get('subject').includes(TITLE), 'the title rides along');
     assert.ok((fields.get('message') || '').length >= BODY.length, 'the body rides along');
 
+    // The whole form is submitted the way a browser would — the category, the
+    // citation fields, the reward and the board's own pre-ticked defaults — not
+    // just the hidden token plus the text.
+    assert.equal(fields.get('newtypeid'), '369', 'the category is selected, not left on 请选择分类');
+    assert.equal(fields.get('info[1]'), CITE.authors, 'the authors fill 作者');
+    assert.equal(fields.get('info[2]'), TITLE, '文题 is derived from the subject');
+    assert.equal(fields.get('info[3]'), CITE.journal, 'the journal fills 期刊名');
+    assert.equal(fields.get('info[4]'), '2024', 'the year is carried into info[4]');
+    assert.equal(fields.get('info[6]'), CITE.doi, 'the DOI fills info[6]');
+    assert.equal(fields.get('helpcredit'), '5', 'the page reward default survives');
+    assert.equal(fields.get('threadtype'), '2', 'the board pre-ticks 求助帖 and it is sent');
+    assert.equal(fields.get('isfollow'), '1', 'a pre-ticked checkbox is submitted');
+    assert.equal(fields.get('sendflower'), null, 'an unticked checkbox is not submitted');
+    assert.equal(fields.get('disabledbox'), null, 'a disabled control is never submitted');
+    assert.equal(fields.get('tmp[]'), null, 'a button is not submitted when nothing was clicked');
+    assert.equal(fields.getAll('newtypeid').length, 1, 'no field is emitted twice');
+
     const state = await Store.readState(dir);
     assert.equal(state.published.length, 1);
     assert.equal(state.published[0].tid, '15060481');
-    // Dedupe keys on what really went out (template prefixes included), not on the raw input.
-    const sent = H.draftHelp({ title: TITLE, body: BODY });
+    // Dedupe keys on what really went out (template prefixes and the citation
+    // block included), not on the raw input.
+    const sent = (await H.resolveDraft({ title: TITLE, body: BODY, ...CITE })).draft;
     assert.equal(state.published[0].hash, Store.contentHash(sent.title, sent.body));
     assert.ok(!JSON.stringify(result).includes('TESTONLYDEADBEEF'), 'the cookie never appears');
+  }
+
+  // ── a DOI alone is enough: the citation is resolved, then posted ──────
+  // This is the path a user actually takes ("here's the DOI, post it"), so it
+  // must fill the board's info fields without the user typing them.
+  {
+    const dir = await freshDir('help-doi');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    const before = { gets, posts, xrefGets };
+    const result = await H.publishHelp(
+      dir,
+      { ref: XREF_DOI, body: '这篇文献用于我的课题研究。' },
+      { base, meta: { crossrefBase: base + '/xr', openalexBase: base + '/xr' } },
+    );
+    assert.equal(result.ok, true, 'a DOI alone is enough to publish: ' + result.message);
+    assert.equal(posts - before.posts, 1);
+    assert.equal(xrefGets - before.xrefGets, 1, 'the DOI is looked up exactly once');
+
+    const fields = new URLSearchParams(postedBodies[postedBodies.length - 1]);
+    assert.equal(fields.get('newtypeid'), '369', 'a journal article is filed as 期刊论文');
+    assert.equal(fields.get('info[1]'), 'Smith J, Li W', 'the authors come from the lookup');
+    assert.equal(fields.get('info[2]'), 'Stability of perovskite solar cells: a review');
+    assert.equal(fields.get('info[3]'), 'Advanced Materials');
+    assert.equal(fields.get('info[4]'), '2024');
+    assert.equal(fields.get('info[5]'), '36(4), 2200123');
+    assert.equal(fields.get('info[6]'), XREF_DOI);
+    assert.equal(fields.get('info[8]'), 'John Wiley+Blackwell');
+    assert.match(fields.get('message'), /文题：Stability of perovskite/, 'the body repeats the citation for the responders');
+    assert.match(fields.get('subject'), /^求文献：/, 'the subject keeps the board convention');
   }
 
   // ── a pending row is resolved later, not orphaned for ever ────────────

@@ -55,9 +55,14 @@ for (const def of registered) {
   assert.equal(def.parameters.additionalProperties, false);
   assert.equal(typeof def.execute, 'function');
   assert.equal(typeof def.output.render, 'function');
-  const paramNames = Object.keys(def.parameters.properties || {}).join(',').toLowerCase();
-  for (const forbidden of ['cookie', 'password', 'auth', 'token', 'credential']) {
-    assert.ok(!paramNames.includes(forbidden), def.name + ' must not take a ' + forbidden + ' argument');
+  // Match whole name tokens: "authors" is a citation field, not a credential
+  // — a plain substring test would forbid it and the rule would be wrong.
+  const paramNames = Object.keys(def.parameters.properties || {}).map((n) => n.toLowerCase());
+  for (const name of paramNames) {
+    for (const forbidden of ['cookie', 'password', 'auth', 'token', 'credential', 'secret']) {
+      const token = new RegExp('(^|_)' + forbidden + '($|_)');
+      assert.ok(!token.test(name), def.name + ' must not take a ' + forbidden + ' argument (got ' + name + ')');
+    }
   }
 }
 

@@ -49,6 +49,21 @@
 - **下载/结帖**：见 2.3（用户后续要求也自动化）。
 - **残余风险**：自动发帖同样受第 2.1 节第（18）条兜底约束，用户已接受（m00126）。
 
+### 2.2.1 文献元数据补全（2026-11-27 用户选案 A，m03264 原话「选 A」）
+
+实机取证发现两件事，缺任何一件都发不出合规帖：
+
+1. **发帖页有 9 个 info 字段和一个分类下拉**。真实 `post.php?action=newthread&fid=158` 页面（2026-11-27，57195 字节）里的具名控件 40 个：`newtypeid`（0 请选择 / 369 期刊论文 / 370 会议论文 / 371 学位论文 / 372 其他文献，**默认 0 未选**）、`info[1]` 作者、`info[2]` 文题、`info[3]` 期刊名、`info[4]` 年份、`info[5]` 卷(期)起止页、`info[6]` DOI、`info[7]` 全文链接、`info[8]` 数据库（select，23 个标签）、`info[9]` 特别说明、`helpcredit`（悬赏，默认 5），外加 `threadtype=2`、`tmp[]=1`、`isfollow`、`sendflower=50`、`isdraft=0`、`mode=2` 等页面自己勾好的默认项。版规写明「求助期刊论文：作者、文题、期刊信息必须给出」，缺信息会被关帖，因此**只发 subject+message 属于违规帖**。
+2. **只发 hidden 字段是不够的**。Discuz 的提交语义是「所有成功控件」：按浏览器规则提交（跳过 disabled 与未点击的 button/submit，radio/checkbox 只取 checked，select 取 selected 否则首个），再把我们的值覆盖上去。`lib/adapter.mjs` 的 `parseHelpForm` 因此额外返回 `controls`（全部具名控件的类型/值/勾选/选项），`lib/help.mjs` 的 `postFieldsOf` 按这套语义拼 body。
+
+元数据来源（`lib/meta.mjs`，全部只读且**不携带 Cookie**，与登录态无关）：
+
+- 输入按「DOI → 文章链接 → 题名」顺序识别。DOI 先查 Crossref `/works/<doi>`，404 再查 OpenAlex；链接则先抓页面读 Highwire `citation_*` meta 拿 DOI 再回 Crossref；纯题名走 Crossref `query.bibliographic` 取第一条并**明确提示需要人工核对**。
+- 查不到不报错也不编造：返回失败状态，草稿照常生成但把这些字段留空并在 warnings 里逐条点名缺什么。用户已填的字段永远优先于查询结果。
+- `数据库` 下拉提交的是标签文本而非索引，`lib/meta.mjs` 的 `DATABASES` 与真实 23 个选项逐字对齐；按出版社映射（Elsevier→ScienceDirect、Wiley→John Wiley+Blackwell、T&F/informa→Informaworld、IEEE、ACS、Springer、RSC、Nature、Science、知网、万方、维普…），无已知出版社时按语言兜底到「其它中文期刊 / 其它外文期刊」。
+- 题名超过版面 80 字上限时，**标题**在词边界截断并加省略号，**info[2] 文题字段保留完整题名**。
+- 工作流：`muchong_draft_help({ref})` 先给草稿（含 10 个文献字段与缺失提示）→ 用户确认 → `muchong_publish_help({ref, …})` 真实提交一次。两个工具都接受 `ref` 加可选的手填字段。
+
 ## 2.3 应助内容获取与结帖（2026-11-26 设计，2026-11-27 按实机修正）
 
 用户 m00159（原话）：「发现文献应助者上传文献后自动下载结贴」。即插件低频监测本人求助帖，发现应助内容后获取并结束应助（结帖）。
@@ -110,8 +125,8 @@
 - **工具集（初版 7 个）**：
   1. `muchong_status`：只读，返回「是否已登录 / 今日是否已签 / 金币读数」的人话结论；
   2. `muchong_checkin`：幂等签到，先查状态，已签直接返回「今日已领，无需重复」；
-  3. `muchong_draft_help`：按用户给的标题与正文生成求助帖草稿，**不发布**；
-  4. `muchong_publish_help`：**自动发布**（无需 confirmToken），内置文献区校验、标题/正文查重、单次单条禁止批量的强制合规护栏（见 2.2）；
+  3. `muchong_draft_help`：按 DOI / 链接 / 题名补全文献元数据（Crossref→OpenAlex→页面 meta）并生成求助帖草稿（含分类与 info 字段），**不发布**；
+  4. `muchong_publish_help`：**自动发布**（无需 confirmToken），按浏览器语义提交整张表单（分类 + info[1..9] + 页面已勾选的默认项），内置文献区校验、标题/正文查重、单次单条禁止批量的强制合规护栏（见 2.2、2.2.1）；
   5. `muchong_list_replies`：只读，列出指定求助帖的应助回复、附件 aid 与回复正文里的网盘交付链接（含提取码）；轮询监测新应助的入口；
   6. `muchong_download`：本人求助帖的论坛附件下载到本地 `muchong/` 目录（与 scihub 产物分开放）；只有网盘链接时返回 `link_only` 并原样列出链接与提取码，不代下、不记账；
   7. `muchong_close_help`：结束本人求助帖；真实网页无可自动化入口时返回 `not_supported`，提示用户到网页自行评分，绝不用回帖代替；
