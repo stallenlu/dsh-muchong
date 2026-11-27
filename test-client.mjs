@@ -106,6 +106,38 @@ assert.ok(tree && typeof tree === 'object');
   assert.equal(save.props.disabled, false, 'saving the cookie stays available');
 }
 
+// ── every host token we reference must actually exist ────────────────────
+// A misspelt --dsw-alias-* name is a silent failure: var() falls back to the
+// literal, so in the dark theme the cards stay light and nobody sees an error.
+// This list is the subset of the host's alias tokens this panel is allowed to
+// use; verify names against the host bundle before adding one.
+{
+  const allowed = new Set([
+    '--dsw-alias-label-primary',
+    '--dsw-alias-label-secondary',
+    '--dsw-alias-label-tertiary',
+    '--dsw-alias-label-on-color',
+    '--dsw-alias-card-fill',
+    '--dsw-alias-border-l2',
+    '--dsw-alias-border-l3',
+    '--dsw-alias-button-primary-fill',
+    '--dsw-alias-interactive-bg-hover',
+    '--dsw-alias-state-success-primary',
+    '--dsw-alias-state-warn-primary',
+    '--dsw-alias-state-error-primary',
+  ]);
+  const used = new Set((SRC.match(/var\(--dsw-[a-zA-Z0-9-]+/g) || []).map((s) => s.slice(4)));
+  for (const token of used) {
+    assert.ok(allowed.has(token), 'client.js references a host token that is not verified to exist: ' + token);
+  }
+  assert.ok(used.size > 0, 'the panel themes itself with host tokens');
+}
+
+// ── the three cards must not size themselves to their own content ────────
+assert.match(SRC, /\.dsm-grid\s*\{[^}]*align-items:\s*stretch/, 'the grid stretches every card to the row height');
+assert.doesNotMatch(SRC, /\.dsm-grid\s*\{[^}]*align-items:\s*start/, 'a start-aligned grid makes the three cards different heights');
+assert.match(SRC, /\.dsm-card\s*\{[^}]*height:\s*100%/, 'each card fills the stretched cell');
+
 // ── locale files exist and carry the same keys ───────────────────────────
 const zh = JSON.parse(await readFile(new URL('./locale/zh.json', import.meta.url), 'utf8'));
 const en = JSON.parse(await readFile(new URL('./locale/en.json', import.meta.url), 'utf8'));

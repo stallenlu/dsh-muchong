@@ -134,88 +134,132 @@ function pickDict(locale) {
     /* ───────────────────────── 样式 ───────────────────────── */
 
     const CSS = `
-body, .dsm-root {
-  --dsm-text: var(--dsw-alias-text, #1f2329);
-  --dsm-muted: var(--dsw-alias-textSecondary, #6b7280);
-  --dsm-card: var(--dsw-alias-surface2, #f7f8fa);
-  --dsm-line: var(--dsw-alias-line, #e5e7eb);
-  --dsm-fill: var(--dsw-alias-primaryFill, #2563eb);
-  --dsm-fg: var(--dsw-alias-primaryFg, #ffffff);
-  --dsm-ok: #22c55e;
-  --dsm-warn: #f59e0b;
-  --dsm-bad: #f43f5e;
-  --dsm-info: #06b6d4;
-  --dsm-sm: 8px;
-  --dsm-md: 12px;
-}
+/* 颜色只用宿主真实存在的 --dsw-alias-* 语义 token：名字写错时 var() 不报错，
+   只会静默回退到字面量，暗色主题下就变成「浅色卡片浮在深色页面上」。
+   兜底值按暗色写，浅色主题由宿主 token 自己切换，不需要第二套覆盖。 */
 .dsm-root {
+  --dsm-text: var(--dsw-alias-label-primary, #f9fafb);
+  --dsm-muted: var(--dsw-alias-label-secondary, #cfd3d6);
+  --dsm-dim: var(--dsw-alias-label-tertiary, #adb2b8);
+  --dsm-card: var(--dsw-alias-card-fill, #1c2027);
+  --dsm-line: var(--dsw-alias-border-l2, #ffffff1f);
+  --dsm-line-2: var(--dsw-alias-border-l3, #ffffff2e);
+  --dsm-fill: var(--dsw-alias-button-primary-fill, #3b82f6);
+  --dsm-fg: var(--dsw-alias-label-on-color, #ffffff);
+  --dsm-hover: var(--dsw-alias-interactive-bg-hover, #ffffff14);
+  --dsm-ok: var(--dsw-alias-state-success-primary, #22c55e);
+  --dsm-warn: var(--dsw-alias-state-warn-primary, #f59e0b);
+  --dsm-bad: var(--dsw-alias-state-error-primary, #f43f5e);
+
   display: flex;
   flex-direction: column;
   gap: 16px;
   height: 100%;
-  overflow: auto;
   box-sizing: border-box;
   padding: 20px;
+  overflow: auto;
   color: var(--dsm-text);
   font-size: 14px;
   line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
 }
+body[data-ds-dark-theme] .dsm-root { color-scheme: dark; }
+body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
+
+.dsm-root *, .dsm-root *::before, .dsm-root *::after { box-sizing: border-box; }
+.dsm-root ::-webkit-scrollbar { width: 8px; height: 8px; }
+.dsm-root ::-webkit-scrollbar-thumb { background: var(--dsm-line-2); border-radius: 4px; }
+.dsm-root ::-webkit-scrollbar-track { background: transparent; }
+
 .dsm-head { display: flex; flex-direction: column; gap: 4px; }
-.dsm-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: 0.2px; }
+.dsm-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: 0.2px; color: var(--dsm-text); }
 .dsm-sub { color: var(--dsm-muted); font-size: 13px; }
-.dsm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; align-items: start; }
+
+/* 三栏等高：align-items 默认的 stretch 才让卡片铺满行高，
+   写成 start 会各按自身内容收口，看起来大小不一。 */
+.dsm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
 .dsm-card {
-  display: flex; flex-direction: column; gap: 10px;
-  padding: 16px; border: 1px solid var(--dsm-line);
-  border-radius: 12px; background: var(--dsm-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
   min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--dsm-line);
+  border-radius: 14px;
+  background: var(--dsm-card);
 }
-.dsm-card-head { display: flex; align-items: center; gap: 8px; }
-.dsm-card-title { margin: 0; font-size: 14px; font-weight: 600; }
+.dsm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dsm-card-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--dsm-text); }
 .dsm-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
 .dsm-hint { color: var(--dsm-muted); font-size: 12.5px; margin: 0; }
+/* 贴到卡片底部：三张卡内容长短不一，让说明文字对齐，空白才不会显得是排版事故。 */
+.dsm-hint-bottom { margin-top: auto; padding-top: 4px; }
 .dsm-input {
-  width: 100%; box-sizing: border-box; padding: 9px 11px;
-  border: 1px solid var(--dsm-line); border-radius: var(--dsm-sm);
-  background: var(--dsm-card, transparent); color: var(--dsm-text);
+  width: 100%; padding: 9px 11px;
+  border: 1px solid var(--dsm-line); border-radius: 8px;
+  background: transparent; color: var(--dsm-text);
   font-size: 13px; font-family: inherit;
 }
-.dsm-input:focus { outline: 2px solid var(--dsm-info); outline-offset: 1px; }
+.dsm-input::placeholder { color: var(--dsm-dim); }
+.dsm-input:focus { outline: none; border-color: var(--dsm-fill); box-shadow: 0 0 0 3px var(--dsm-hover); }
 .dsm-select {
-  padding: 8px 10px; border: 1px solid var(--dsm-line);
-  border-radius: var(--dsm-sm); background: transparent; color: var(--dsm-text);
-  font-size: 13px; font-family: inherit;
+  padding: 8px 10px; border: 1px solid var(--dsm-line); border-radius: 8px;
+  background: transparent; color: var(--dsm-text);
+  font-size: 13px; font-family: inherit; cursor: pointer;
 }
+.dsm-select:focus { outline: none; border-color: var(--dsm-fill); }
 .dsm-btn {
-  padding: 8px 14px; border-radius: var(--dsm-sm); cursor: pointer;
+  padding: 8px 14px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--dsm-line); background: transparent;
   color: var(--dsm-text); font-size: 13px; font-family: inherit;
+  transition: background .12s ease, border-color .12s ease;
 }
-.dsm-btn:hover { border-color: var(--dsm-info); }
-.dsm-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.dsm-btn-primary { background: var(--dsm-fill); color: var(--dsm-fg); border-color: transparent; }
+.dsm-btn:hover:not(:disabled) { background: var(--dsm-hover); border-color: var(--dsm-line-2); }
+.dsm-btn:disabled { opacity: .45; cursor: not-allowed; }
+.dsm-btn-primary {
+  background: var(--dsm-fill); color: var(--dsm-fg);
+  border-color: transparent; font-weight: 600;
+}
+.dsm-btn-primary:hover:not(:disabled) { background: var(--dsm-fill); filter: brightness(1.08); border-color: transparent; }
+
 .dsm-badge {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center;
+  padding: 2px 9px; border-radius: 9999px;
+  font-size: 12px; font-weight: 600; line-height: 1.6;
   border: 1px solid transparent;
 }
-.dsm-badge-ok { color: var(--dsm-ok); border-color: var(--dsm-ok); }
-.dsm-badge-warn { color: var(--dsm-warn); border-color: var(--dsm-warn); }
-.dsm-badge-bad { color: var(--dsm-bad); border-color: var(--dsm-bad); }
-.dsm-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.dsm-badge-ok { color: var(--dsm-ok); border-color: var(--dsm-ok); background: var(--dsm-hover); }
+.dsm-badge-warn { color: var(--dsm-warn); border-color: var(--dsm-warn); background: var(--dsm-hover); }
+.dsm-badge-bad { color: var(--dsm-bad); border-color: var(--dsm-bad); background: var(--dsm-hover); }
+
+.dsm-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.dsm-switch input { width: 15px; height: 15px; accent-color: var(--dsm-fill); cursor: pointer; }
 .dsm-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.dsm-item { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.dsm-item { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.6; }
 .dsm-mark { flex: 0 0 auto; font-weight: 700; }
 .dsm-mark-ok { color: var(--dsm-ok); }
-.dsm-mark-bad { color: var(--dsm-bad); }
+.dsm-mark-bad { color: var(--dsm-dim); }
 .dsm-mark-warn { color: var(--dsm-warn); }
 .dsm-notice {
-  padding: 9px 12px; border-radius: var(--dsm-sm);
-  border: 1px solid var(--dsm-line); background: var(--dsm-card); font-size: 13px;
+  padding: 10px 13px; border-radius: 10px;
+  border: 1px solid var(--dsm-line); background: var(--dsm-card);
+  font-size: 13px; line-height: 1.6;
 }
 .dsm-notice-bad { border-color: var(--dsm-bad); color: var(--dsm-bad); }
 .dsm-notice-ok { border-color: var(--dsm-ok); }
-.dsm-foot { color: var(--dsm-muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.dsm-foot {
+  color: var(--dsm-dim); font-size: 12px;
+  display: flex; flex-wrap: wrap; gap: 8px;
+  padding-top: 4px; border-top: 1px solid var(--dsm-line);
+}
+.dsm-sep { flex: 1 1 auto; }
 `;
 
     function insertStyles() {
@@ -450,7 +494,7 @@ body, .dsm-root {
             cookieText.trim() && !hasCookie
               ? h("p", { className: "dsm-hint dsm-mark-warn" }, t.unsaved)
               : null,
-            h("p", { className: "dsm-hint" }, t.accountHint),
+            h("p", { className: "dsm-hint dsm-hint-bottom" }, t.accountHint),
           ),
 
           /* ── 能力 ─────────────────────────────────────────────── */
@@ -490,7 +534,7 @@ body, .dsm-root {
                 h("option", { key: String(n), value: n }, n === 0 ? t.off : fill(t.everyMinutes, n)),
               ),
             ),
-            h("p", { className: "dsm-hint" }, t.pollHint),
+            h("p", { className: "dsm-hint dsm-hint-bottom" }, t.pollHint),
           ),
 
           /* ── 诊断 ─────────────────────────────────────────────── */
@@ -537,7 +581,7 @@ body, .dsm-root {
                     ),
                   ),
                 )
-              : h("p", { className: "dsm-hint" }, t.diagNever),
+              : h("p", { className: "dsm-hint dsm-hint-bottom" }, t.diagNever),
           ),
         ),
 
