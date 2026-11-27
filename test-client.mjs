@@ -117,6 +117,7 @@ assert.ok(tree && typeof tree === 'object');
     '--dsw-alias-label-secondary',
     '--dsw-alias-label-tertiary',
     '--dsw-alias-label-on-color',
+    '--dsw-alias-label-primary-foreground',
     '--dsw-alias-card-fill',
     '--dsw-alias-border-l2',
     '--dsw-alias-border-l3',
@@ -132,6 +133,17 @@ assert.ok(tree && typeof tree === 'object');
   }
   assert.ok(used.size > 0, 'the panel themes itself with host tokens');
 }
+
+// ── the primary button's label must pair with its fill ──────────────────
+// --dsw-alias-button-primary-fill is the *brand* colour, which the host draws
+// as near-white in dark mode and near-black in light mode. Pairing it with
+// --dsw-alias-label-on-color (always white) gives a white label on a white
+// button: the text disappears. The matching token is -label-primary-foreground.
+assert.match(SRC, /--dsm-fg:\s*var\(--dsw-alias-label-primary-foreground/, 'the primary button label uses the foreground that pairs with the fill');
+assert.doesNotMatch(SRC, /--dsm-fg:\s*var\(--dsw-alias-label-on-color/, 'label-on-color is always white and disappears on the light fill');
+
+// ── a native option list does not inherit the select's colours ──────────
+assert.match(SRC, /\.dsm-select option\s*\{[^}]*background:/, 'the dropdown options are themed, not the browser default white');
 
 // ── the three cards must not size themselves to their own content ────────
 assert.match(SRC, /\.dsm-grid\s*\{[^}]*align-items:\s*stretch/, 'the grid stretches every card to the row height');

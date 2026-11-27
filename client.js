@@ -145,7 +145,7 @@ function pickDict(locale) {
   --dsm-line: var(--dsw-alias-border-l2, #ffffff1f);
   --dsm-line-2: var(--dsw-alias-border-l3, #ffffff2e);
   --dsm-fill: var(--dsw-alias-button-primary-fill, #3b82f6);
-  --dsm-fg: var(--dsw-alias-label-on-color, #ffffff);
+  --dsm-fg: var(--dsw-alias-label-primary-foreground, #0f1115);
   --dsm-hover: var(--dsw-alias-interactive-bg-hover, #ffffff14);
   --dsm-ok: var(--dsw-alias-state-success-primary, #22c55e);
   --dsm-warn: var(--dsw-alias-state-warn-primary, #f59e0b);
@@ -215,6 +215,9 @@ body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
   font-size: 13px; font-family: inherit; cursor: pointer;
 }
 .dsm-select:focus { outline: none; border-color: var(--dsm-fill); }
+/* 下拉展开的 option 列表是原生控件，不继承 select 的颜色：不显式上色，
+   深色主题里就是一页白底配浅灰字。 */
+.dsm-select option { background: var(--dsm-card); color: var(--dsm-text); }
 .dsm-btn {
   padding: 8px 14px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--dsm-line); background: transparent;
