@@ -61,4 +61,58 @@ for (const tool of tools) {
 }
 
 assert.deepEqual(problems, [], 'every schema stays inside the enforced subset');
+
+// A schema can be valid yet the tool can still return a value that fails it —
+// exactly what happened when an unresolved DOI yielded a meta object with two
+// of ten required keys, and muchong_draft_help failed output validation. Check
+// the *actual* return value of the offline-safe tools against their schema.
+function checkValue(value, schema, path, issues) {
+  if (!schema || typeof schema !== 'object') return;
+  if (Object.hasOwn(schema, 'oneOf')) {
+    if (!schema.oneOf.some((sub) => {
+      const before = issues.length;
+      checkValue(value, sub, path, issues);
+      const ok = issues.length === before;
+      issues.length = before;
+      return ok;
+    })) issues.push(path + ': matches no oneOf branch');
+    return;
+  }
+  const t = schema.type;
+  if (t === 'object') {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      issues.push(path + ': expected object');
+      return;
+    }
+    for (const required of schema.required || []) {
+      if (!Object.hasOwn(value, required)) issues.push(path + '.' + required + ': missing required property');
+    }
+    for (const [key, sub] of Object.entries(schema.properties || {})) {
+      if (Object.hasOwn(value, key)) checkValue(value[key], sub, path + '.' + key, issues);
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(value)) {
+        if (!Object.hasOwn(schema.properties || {}, key)) issues.push(path + '.' + key + ': undeclared property');
+      }
+    }
+  } else if (t === 'array') {
+    if (!Array.isArray(value)) { issues.push(path + ': expected array'); return; }
+    value.forEach((item, i) => checkValue(item, schema.items, path + '[' + i + ']', issues));
+  } else if (t === 'string') {
+    if (typeof value !== 'string') issues.push(path + ': expected string');
+  } else if (t === 'number' || t === 'integer') {
+    if (typeof value !== 'number') issues.push(path + ': expected number');
+  } else if (t === 'boolean') {
+    if (typeof value !== 'boolean') issues.push(path + ': expected boolean');
+  } else if (t === 'null') {
+    if (value !== null) issues.push(path + ': expected null');
+  }
+}
+
+const draftTool = tools.find((t) => t.name === 'muchong_draft_help');
+const draftValue = await draftTool.execute({ title: '某篇文献', body: '正文内容足够长了谢谢' });
+const draftIssues = [];
+checkValue(draftValue, draftTool.output.schema, 'value', draftIssues);
+assert.deepEqual(draftIssues, [], 'a draft with no lookup still satisfies its output schema');
+
 console.log('ok test-schema (' + tools.length + ' tools)');

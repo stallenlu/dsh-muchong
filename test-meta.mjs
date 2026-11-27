@@ -37,6 +37,35 @@ const OPENALEX = {
 };
 
 // A publisher landing page: the DOI only appears in the citation_* meta tags.
+// Elsevier's unauthenticated PII endpoint: only coredata.prism:doi carries the
+// DOI; the structured authors/volume come from Crossref afterwards.
+const PII = 'S1359645426010724';
+const PII_DOI = '10.1016/j.actamat.2026.122975';
+const ELSEVIER_RESPONSE = {
+  'full-text-retrieval-response': {
+    coredata: {
+      'prism:doi': PII_DOI,
+      'dc:identifier': 'doi:' + PII_DOI,
+      pii: 'S1359-6454(26)01072-4',
+      'dc:title': 'Carbon diffusion drives post-solidification BCC/FCC interface migration',
+    },
+  },
+};
+const PII_CROSSREF = {
+  status: 'ok',
+  message: {
+    DOI: PII_DOI,
+    type: 'journal-article',
+    title: ['Carbon diffusion drives post-solidification BCC/FCC interface migration'],
+    'container-title': ['Acta Materialia'],
+    publisher: 'Elsevier BV',
+    author: [{ given: 'Siyuan', family: 'Wei' }, { given: 'Jinliang', family: 'Du' }],
+    volume: '323',
+    page: '122975',
+    issued: { 'date-parts': [[2026, 11, 1]] },
+  },
+};
+
 const LANDING = '<html><head>'
   + '<meta name="citation_doi" content="10.1016/j.foodchem.2023.135001">'
   + '<meta name="citation_title" content="A landing page paper">'
@@ -72,6 +101,19 @@ const server = createServer((req, res) => {
   if (url.pathname === '/works') {
     hits.search += 1;
     return send(200, { message: { items: [CROSSREF.message] } });
+  }
+  if (url.pathname === '/elsevier/content/article/pii/' + PII) {
+    hits.elsevier = (hits.elsevier || 0) + 1;
+    const send = (code, obj) => {
+      res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(obj));
+    };
+    return send(200, ELSEVIER_RESPONSE);
+  }
+  if (url.pathname === '/piicr/works/' + encodeURIComponent(PII_DOI)) {
+    hits.piicr = (hits.piicr || 0) + 1;
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+    return res.end(JSON.stringify(PII_CROSSREF));
   }
   if (url.pathname === '/landing') {
     hits.landing += 1;
@@ -200,6 +242,37 @@ try {
     assert.equal(r.ok, true);
     assert.equal(hits.search, 1);
     assert.match(r.message, /核对/, 'a title search says the match must be checked');
+  }
+
+  // ── a ScienceDirect URL with no citation meta falls back to its PII ────
+  {
+    hits = { crossref: 0, landing: 0, openalex: 0, search: 0, elsevier: 0, piicr: 0 };
+    const r = await M.lookupWork('https://www.sciencedirect.com/science/article/abs/pii/' + PII, {
+      ...opts,
+      elsevierBase: base + '/elsevier',
+      crossrefBase: base + '/piicr',
+      fetchPage: async () => ({ status: 403, html: '<html><body>Access denied</body></html>' }),
+    });
+    assert.equal(r.ok, true, 'a 403 ScienceDirect page is still resolvable through its PII');
+    assert.match(r.source, /elsevier/, 'the PII lookup is what resolved it');
+    assert.equal(r.fields.doi, PII_DOI);
+    assert.equal(r.fields.journal, 'Acta Materialia');
+    assert.equal(r.fields.authors, 'Siyuan Wei, Jinliang Du');
+    assert.equal(hits.elsevier, 1, 'the Elsevier endpoint is called once');
+    assert.equal(hits.piicr, 1, 'Crossref is called once to fill the fields');
+  }
+
+  // ── a bare PII pasted without a URL resolves the same way ──────────────
+  {
+    assert.equal(M.extractPii(PII), PII);
+    assert.equal(M.extractPii('https://www.sciencedirect.com/science/article/pii/' + PII.toLowerCase()), PII);
+    const r = await M.lookupWork(PII, {
+      ...opts,
+      elsevierBase: base + '/elsevier',
+      crossrefBase: base + '/piicr',
+    });
+    assert.equal(r.ok, true, 'a bare PII is resolved without a link');
+    assert.equal(r.fields.doi, PII_DOI);
   }
 
   // ── lookupWork: nothing found is a plain failure, not an exception ─────
