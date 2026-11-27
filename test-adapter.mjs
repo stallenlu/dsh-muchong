@@ -276,4 +276,19 @@ assert.equal(A.parseLoginState(ANON_REAL).loggedIn, false, 'logging.php?action=l
 assert.equal(A.parseCheckinState('<html><body><p>金币红包： 18</p></body></html>').quotaText, null, 'a packet title is not a balance');
 assert.equal(A.parseCheckinState('<html><body><p>金币: 128</p></body></html>').quotaText, '金币: 128');
 
+
+// ── the already-claimed page (observed 2026-11-27, after a real claim) ──────
+// The claimed page says 「已经连续 1 天坚持领取红包了」 and prints the balance as
+// 「您现在的金币数: 13817.3」. Neither matched: the streak pattern required
+// 「已连续」 with no 经, and the balance label is 金币数, not 金币.
+{
+  const claimed = '<html><body><div>您已经领取今天的红包啦，坚持哦，已经连续 1 天坚持领取红包了</div>'
+    + '<div>连续6天 领取红包后，在每个周期的第7天 可以获得 10 个金币 的大礼包</div>'
+    + '<div>您现在的金币数: 13817.3 。要记得明天再来领取哦</div></body></html>';
+  const s = A.parseCheckinState(claimed);
+  assert.equal(s.checked, true, 'the claimed page has no claim form');
+  assert.equal(s.streakDays, 1, 'the streak is read from 已经连续 N 天, got: ' + s.streakDays);
+  assert.ok(s.quotaText && s.quotaText.includes('13817.3'), 'the balance label is 金币数, got: ' + s.quotaText);
+}
+
 console.log('ok test-adapter');
