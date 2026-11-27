@@ -13,15 +13,26 @@ const Store = await import('./lib/store.mjs');
 const COOKIE = 'uchome_auth=TESTONLYDEADBEEF; uchome_sid=TESTONLYSID';
 
 const UM = '<div id="um"><a href="home.php?mod=space-uid-42">zhangsan</a><a href="logging.php?action=logout">退出登录</a></div>';
+// The live board page identifies the account in the top nav, not in #um.
+const NAV = '<dt class="xmc_fnav">stallenlu<em></em></dt>';
 // The desktop red-packet page: server-rendered form, options pre-selected.
-const CHECKIN_PAGE = '<html><body>' + UM + '<form action="memcp.php?action=getcredit" method="post">'
+// It carries no username marker of its own on the live site, so the account
+// name has to come from the board page instead.
+const CHECKIN_PAGE = '<html><body>' + NAV + '<form action="memcp.php?action=getcredit" method="post">'
   + '<input type="hidden" name="formhash" value="fh-checkin">'
   + '<label><input type="radio" name="getmode" value="1" checked="checked">每日稳赚型红包</label>'
   + '<label><input type="radio" name="getmode" value="2">每日冒险型红包</label>'
   + '<button type="submit" name="creditsubmit" value="1">领取红包</button></form>'
   + '<span>金币 128</span></body></html>';
-const BOARD_PAGE = '<html><body>' + UM + '<h1>文献求助</h1><a href="t-15060481-1-1.html">求一篇论文</a></body></html>';
-const FORM_PAGE = '<html><body>' + UM + '<form action="forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes" method="post">'
+const BOARD_PAGE = '<html><body>' + NAV + '<a href="logging.php?action=logout">退出</a>'
+  + '<h1>文献求助</h1><a href="space.php?uid=555">someoneElse</a>'
+  + '<a href="t-15060481-1-1.html">求一篇论文</a></body></html>';
+// The live post page: a password overlay first, then a search box, then the
+// real #postform. The action is relative to /bbs/, not /forum.php.
+const FORM_PAGE = '<html><body>' + NAV
+  + '<form method="post"><input type="hidden" name="passwordversubmit" value="1"></form>'
+  + '<form class="xmc_fl" action="//muchong.com/bbs/qing_search.php"><input type="text" name="q"></form>'
+  + '<form id="postform" action="post.php?action=newthread&fid=158&topicsubmit=yes" method="post">'
   + '<input type="hidden" name="formhash" value="fh-post">'
   + '<input type="hidden" name="posttime" value="1700000000">'
   + '<textarea name="message"></textarea></form></body></html>';
@@ -53,7 +64,7 @@ const server = createServer((req, res) => {
     if (redirectedAway) { res.writeHead(302, { location: '/notice.php' }); res.end(); return; }
     page = wrongBoard ? OTHER_PAGE : BOARD_PAGE;
   } else if (url.pathname === '/notice.php') page = NOTICE_WITH_SIDEBAR;
-  else if (url.pathname === '/forum.php' && url.searchParams.get('action') === 'newthread') {
+  else if (url.pathname === '/bbs/post.php' && url.searchParams.get('action') === 'newthread') {
     page = brokenForm ? FORM_PAGE.replace('<input type="hidden" name="formhash" value="fh-post">', '') : FORM_PAGE;
   } else if (url.pathname.startsWith('/t-')) page = THREAD_WITH_AID;
   if (page === null) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('nope'); return; }
@@ -94,17 +105,17 @@ try {
     }
 
     const c = result.contract;
-    assert.equal(c.self.username, 'zhangsan', 'the login name is the only identity anchor');
+    assert.equal(c.self.username, 'stallenlu', 'the login name comes from the board page nav');
     assert.equal(c.checkin.hasCreditEntry, true);
     assert.equal(c.checkin.formhashFound, true);
-    assert.equal(c.helpForm.action, 'forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes');
+    assert.equal(c.helpForm.action, 'post.php?action=newthread&fid=158&topicsubmit=yes', 'the post form, not the overlay');
     assert.ok(c.helpForm.fields.some((f) => f.name === 'formhash' && f.value === 'fh-post'));
     assert.deepEqual(c.helpForm.missing, []);
     assert.equal(typeof c.capturedAt, 'number');
 
     const state = await Store.readState(dir);
     assert.equal(typeof state.diagnosedAt, 'number', 'the diagnosis timestamp is persisted');
-    assert.equal(state.contract.self.username, 'zhangsan');
+    assert.equal(state.contract.self.username, 'stallenlu');
 
     // Review Focus 1: nothing credential-shaped may reach the tool result.
     const serialised = JSON.stringify(result);
@@ -178,7 +189,7 @@ try {
     await Store.saveCookie(dir, COOKIE);
     await D.diagnose(dir, { base });
     const contract = await D.requireDiagnosed(dir);
-    assert.equal(contract.self.username, 'zhangsan', 'a completed diagnosis unlocks the writes');
+    assert.equal(contract.self.username, 'stallenlu', 'a completed diagnosis unlocks the writes');
   }
 
   // ── no own thread yet: the thread section says so instead of failing ────

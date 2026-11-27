@@ -221,4 +221,59 @@ assert.equal(A.parseCreditForm('<html></html>').found, false);
   assert.equal(s.creditForm.found, true);
   assert.equal(s.quotaText, null, 'the prose "10个金币 的大礼包" is not a balance');
 }
+
+// ── the real logged-in chrome (observed 2026-11-27) ────────────────────────
+// On the live board page the account name is the top-nav <dt class="xmc_fnav">,
+// there is no #um at all, and the header still carries a password field for the
+// quick-login overlay. Treating any password input as "logged out" reported a
+// perfectly valid session as expired, which blocked every tool.
+const LOGGED_IN_REAL_CHROME = `<html><body>
+<li class="tar_Down_Nav login_thread"><dl><dt class="xmc_fnav">stallenlu<em></em></dt></dl></li>
+<input type="text" name="password" placeholder="请输入登陆网站密码">
+<a href="logging.php?action=logout&t=1795738099">退出</a>
+<a href="space.php?uid=933428">stallenlu</a>
+<a href="space.php?uid=933428&view=thread">我的话题</a>
+<div class="threadlist"><a href="space.php?uid=555">someoneElse</a></div>
+</body></html>`;
+// An anonymous page carries the login link and 请先登录, plus other people's threads.
+const ANON_REAL = `<html><body><a href="logging.php?action=login">登录</a><p>请先登录</p>
+<div class="threadlist"><a href="space.php?uid=555">someoneElse</a></div></body></html>`;
+
+{
+  const s = A.parseLoginState(LOGGED_IN_REAL_CHROME);
+  assert.equal(s.loggedIn, true, 'a password overlay in the header is not an expired session');
+  assert.equal(s.username, 'stallenlu', 'the account name comes from the nav, not from a thread list, got: ' + s.username);
+}
+assert.equal(A.parseLoginState(ANON_REAL).loggedIn, false, 'logging.php?action=login still means logged out');
+
+// ── boolean attributes (the live page writes `checked`, not checked="checked") ──
+// A bare `checked` is a real attribute with an empty value; missing it made the
+// plugin refuse a form whose safe option the page had already pre-selected.
+{
+  const bare = CREDIT_REAL.replace(' checked="checked"', ' checked');
+  const f = A.parseCreditForm(bare);
+  assert.equal(f.found, true, 'a bare checked attribute still marks the pre-selected packet');
+  assert.deepEqual(f.mode, { name: 'getmode', value: '1' }, 'the safe packet is the pre-selected one');
+}
+
+// ── the new-thread form is not the first form on the page ───────────────────
+// The live post page starts with a password overlay and a search box; the post
+// form is the one with id=postform. Taking the first form read the overlay.
+{
+  const page = '<html><body>'
+    + '<form method="post"><input type="hidden" name="passwordversubmit" value="1"></form>'
+    + '<form class="xmc_fl" action="//muchong.com/bbs/qing_search.php"><input type="text" name="q"></form>'
+    + HELP_FORM + '</body></html>';
+  const f = A.parseHelpForm(page);
+  assert.ok(String(f.action).includes('post.php'), 'the post form is picked, got: ' + f.action);
+  assert.deepEqual(f.fields.map((x) => x.name).sort(), ['fid', 'formhash', 'posttime']);
+  assert.deepEqual(f.missing, []);
+}
+
+// ── a packet title is not a coin balance ──────────────────────────────────
+// The live page has no balance readout at all; "金币红包： 18" is the title of a
+// seasonal packet in the bonus table.
+assert.equal(A.parseCheckinState('<html><body><p>金币红包： 18</p></body></html>').quotaText, null, 'a packet title is not a balance');
+assert.equal(A.parseCheckinState('<html><body><p>金币: 128</p></body></html>').quotaText, '金币: 128');
+
 console.log('ok test-adapter');

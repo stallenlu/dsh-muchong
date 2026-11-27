@@ -52,7 +52,7 @@ const server = createServer((req, res) => {
       return send(page);
     }
     gets += 1;
-    if (url.pathname === '/forum.php' && url.searchParams.get('action') === 'newthread') {
+    if ((url.pathname === '/bbs/post.php' || url.pathname === '/forum.php') && url.searchParams.get('action') === 'newthread') {
       if (mode === 'brokenForm') return send(formPage('forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes', false));
       if (mode === 'wrongBoard') return send(formPage('forum.php?mod=post&action=newthread&fid=159&topicsubmit=yes', true));
       return send(formPage('forum.php?mod=post&action=newthread&fid=158&topicsubmit=yes', true));
