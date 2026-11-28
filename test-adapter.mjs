@@ -341,4 +341,15 @@ assert.equal(A.parseCheckinState('<html><body><p>金币: 128</p></body></html>')
   assert.ok(s.quotaText && s.quotaText.includes('13817.3'), 'the balance label is 金币数, got: ' + s.quotaText);
 }
 
+  // ── an AJAX frame reply is a verdict, not a logged-out page ───────────
+const AJAX_REPLY = '<script type="text/javascript" charset="gbk">'
+  + 'parent.document.getElementById("div_newthread").innerHTML = '
+  + "'<div class=\"popupmenu_inner\">" + '您所设置的金币不能低于 5' + "</div>';"
+  + "if(typeof parent.ajax_callback == 'function'){ parent.ajax_callback('" + '您所设置的金币不能低于 5' + "','','');}</script>";
+assert.deepEqual(A.parseAjaxReply(AJAX_REPLY), { message: '您所设置的金币不能低于 5', url: null });
+const AJAX_OK = '<script>parent.document.getElementById("div_newthread").innerHTML = "<div class=popupmenu_inner>发表成功</div>";if(typeof parent.ajax_callback == "function"){ parent.ajax_callback("发表成功","","t-123456-1-1.html");}</script>';
+assert.deepEqual(A.parseAjaxReply(AJAX_OK), { message: '发表成功', url: 't-123456-1-1.html' });
+assert.equal(A.parseAjaxReply('<html><body><div id="um"></div></body></html>'), null);
+assert.equal(A.parseAjaxReply(''), null);
+
 console.log('ok test-adapter');

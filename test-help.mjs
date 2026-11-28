@@ -66,6 +66,10 @@ let threadGets = 0;
 const postedBodies = [];
 let mode = 'ok'; // ok | brokenForm | wrongBoard
 let resultPage = null; // an override for the post-submit page
+// Some boards answer a POST with an AJAX frame script instead of a result
+// page. The live literature board does this (action carries
+// ajaxframe_div=div_newthread), so a test override must serve one too.
+let ajaxReply = null; // { ok:boolean, tid?:string }
 let listPage = null; // an override for the board listing
 let redirectAway = false; // the board listing lands on a notice page instead
 let threadAuthor = 'zhangsan'; // who opened /t-<tid>-1
@@ -85,7 +89,17 @@ const server = createServer((req, res) => {
     if (req.method === 'POST') {
       posts += 1;
       postedBodies.push(body);
-      const page = resultPage || RESULT_PAGE;
+      let page = resultPage || RESULT_PAGE;
+      if (ajaxReply) {
+        const msg = ajaxReply.ok ? '发表成功' : '您所设置的金币不能低于 5';
+        const tid = ajaxReply.tid;
+        page = '<script type="text/javascript" charset="gbk">'
+          + 'parent.document.getElementById("div_newthread").innerHTML = '
+          + "'<div class=\"popupmenu_inner\">" + msg + "</div>';"
+          + "if(typeof parent.ajax_callback == 'function'){ parent.ajax_callback('" + msg + "','',"
+          + (ajaxReply.ok && tid ? "'t-" + tid + "-1-1.html'" : "''") + ");}</script>"
+          + (tid ? '<a href="t-' + tid + '-1-1.html">查看帖子</a>' : '');
+      }
       if (postDelay) return setTimeout(() => send(page), postDelay);
       return send(page);
     }
@@ -519,6 +533,57 @@ try {
       assert.equal(posts - before.posts, 1, 'it posts exactly once');
     } finally {
       mode = 'ok';
+    }
+  }
+
+  // ── an AJAX reply is not a lost login ──────────────────────────────────
+  // The live post.php writes its verdict into an iframe via a script
+  // fragment. Treating that fragment as a logged-out page is what blocked
+  // every real submission: the site never rendered a login form at all.
+  {
+    const dir = await freshDir('help-ajax-ok');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    ajaxReply = { ok: true, tid: '18999999' };
+    try {
+      const result = await H.publishHelp(dir, { title: '求AJAX回执文献', body: BODY }, { base });
+      assert.equal(result.ok, true, 'an AJAX success reply is not not_logged_in');
+      assert.notEqual(result.status, 'not_logged_in');
+      assert.equal(result.tid, '18999999', 'the thread link inside the AJAX page is read');
+    } finally {
+      ajaxReply = null;
+    }
+  }
+
+  {
+    const dir = await freshDir('help-ajax-fail');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    ajaxReply = { ok: false };
+    try {
+      const before = { gets, posts };
+      const result = await H.publishHelp(dir, { title: '求被拒文献', body: BODY }, { base });
+      assert.equal(result.ok, false);
+      assert.notEqual(result.status, 'not_logged_in', 'a rejection is not a lost login');
+      assert.match(result.message, /金币不能低于 5/, 'the site own reason is shown');
+      assert.equal(posts - before.posts, 1, 'the one POST did happen');
+      assert.equal((await Store.readState(dir)).published.length, 0, 'a rejected post is not recorded');
+    } finally {
+      ajaxReply = null;
+    }
+  }
+
+  // ── an AJAX acceptance with no readable tid is still recorded ────────
+  // Reporting it as failed would invite a retry and post a twin thread.
+  {
+    const dir = await freshDir('help-ajax-pending');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    ajaxReply = { ok: true, tid: null };
+    try {
+      const result = await H.publishHelp(dir, { title: '求无地址AJAX文献', body: BODY }, { base });
+      assert.equal(result.ok, true, 'a successful AJAX reply without a tid is not a failure');
+      assert.equal(result.status, 'published_pending');
+      assert.equal((await Store.readState(dir)).published.length, 1, 'it is recorded so a retry is refused');
+    } finally {
+      ajaxReply = null;
     }
   }
 
