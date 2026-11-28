@@ -351,5 +351,9 @@ const AJAX_OK = '<script>parent.document.getElementById("div_newthread").innerHT
 assert.deepEqual(A.parseAjaxReply(AJAX_OK), { message: '发表成功', url: 't-123456-1-1.html' });
 assert.equal(A.parseAjaxReply('<html><body><div id="um"></div></body></html>'), null);
 assert.equal(A.parseAjaxReply(''), null);
+assert.equal(A.isLoginPrompt('<html>请先登录</html>'), true);
+assert.equal(A.isLoginPrompt('<a href="logging.php?action=login">登录</a>'), true);
+assert.equal(A.isLoginPrompt('<html><div>发表成功</div><a href="t-1-1.html">查看</a></html>'), false);
+assert.equal(A.isLoginPrompt('<script>ajax_callback("对不起，您两次发表间隔少于 60 秒，请休息一下哦！")</script>'), false);
 
 console.log('ok test-adapter');

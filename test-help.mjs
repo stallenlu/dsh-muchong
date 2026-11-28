@@ -76,6 +76,7 @@ let redirectAway = false; // the board listing lands on a notice page instead
 let threadAuthor = 'zhangsan'; // who opened /t-<tid>-1
 let postDelay = 0; // ms the submission hangs before answering
 let failingTid = null; // a candidate thread whose page errors
+let successNoNav = false; // a POST result with no login markers (the live success frame)
 function threadPage(author) {
   return '<html><body>' + UM + '<div id="threadtitle">某帖</div>'
     + '<div class="post" id="post_1"><div class="authi"><a href="space-uid-1">' + author + '</a></div>'
@@ -92,6 +93,7 @@ const server = createServer((req, res) => {
       postedBodies.push(body);
       postedPaths.push(url.pathname);
       let page = resultPage || RESULT_PAGE;
+      if (successNoNav) page = '<html><body><div>发表成功</div><a href="t-18888888-1-1.html">查看帖子</a></body></html>';
       if (ajaxReply) {
         const msg = ajaxReply.ok ? '发表成功' : '您所设置的金币不能低于 5';
         const tid = ajaxReply.tid;
@@ -534,6 +536,24 @@ try {
       assert.notEqual(result.status, 'wrong_board');
       assert.equal(posts - before.posts, 1, 'it posts exactly once');
     } finally {
+      mode = 'ok';
+    }
+  }
+
+  // ── a successful POST reply with no login markers is still a success ───
+  // The live AJAX frame has no nav/user block. If the transport insists on
+  // seeing one, every successful post would be reported as a lost login.
+  {
+    const dir = await freshDir('help-success-no-nav');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    mode = 'liveForm';
+    successNoNav = true;
+    try {
+      const result = await H.publishHelp(dir, { title: '求一篇没有导航标记的文献', body: BODY }, { base });
+      assert.equal(result.ok, true, 'a result page without nav markers is not a lost login: ' + result.message);
+      assert.equal(result.tid, '18888888', 'the thread id is read from the success page');
+    } finally {
+      successNoNav = false;
       mode = 'ok';
     }
   }
