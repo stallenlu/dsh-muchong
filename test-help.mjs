@@ -64,6 +64,7 @@ let gets = 0;
 let posts = 0;
 let threadGets = 0;
 const postedBodies = [];
+const postedPaths = [];
 let mode = 'ok'; // ok | brokenForm | wrongBoard
 let resultPage = null; // an override for the post-submit page
 // Some boards answer a POST with an AJAX frame script instead of a result
@@ -89,6 +90,7 @@ const server = createServer((req, res) => {
     if (req.method === 'POST') {
       posts += 1;
       postedBodies.push(body);
+      postedPaths.push(url.pathname);
       let page = resultPage || RESULT_PAGE;
       if (ajaxReply) {
         const msg = ajaxReply.ok ? '发表成功' : '您所设置的金币不能低于 5';
@@ -531,6 +533,24 @@ try {
       assert.equal(result.ok, true, 'the live post.php action is a valid literature board');
       assert.notEqual(result.status, 'wrong_board');
       assert.equal(posts - before.posts, 1, 'it posts exactly once');
+    } finally {
+      mode = 'ok';
+    }
+  }
+
+  // ── a relative action resolves against /bbs/, not the site root ───────
+  // The live form's action is "post.php?..." with no /bbs/ prefix. Resolving
+  // it against BASE yields https://muchong.com/post.php — a 404 that the
+  // transport mistakes for a lost login. It must resolve against the page.
+  {
+    const dir = await freshDir('help-action-path');
+    await Store.writeState(dir, { diagnosedAt: Date.now(), contract: { self: { username: 'zhangsan' } } });
+    mode = 'liveForm';
+    const before = postedPaths.length;
+    try {
+      const result = await H.publishHelp(dir, { title: '求一篇校验相对路径的文献', body: BODY }, { base });
+      assert.equal(result.ok, true, 'the post succeeds: ' + result.message);
+      assert.equal(postedPaths[before], '/bbs/post.php', 'the relative action resolves under /bbs/');
     } finally {
       mode = 'ok';
     }
