@@ -9,5 +9,7 @@
   "baiduHow": "How to get Baidu credentials: 1) Sign in to pan.baidu.com. 2) Press F12 → Application → Cookies → https://pan.baidu.com. 3) Copy the values of BDUSS, STOKEN and BAIDUID (value only, no 'BDUSS=' prefix, no quotes) into the three boxes.",
   "capTitle": "Capabilities",
   "diagTitle": "Diagnostics",
+  "alreadyCookie": "A cookie is already saved on this machine; leaving the box empty keeps the current one. Paste a new value to update.",
+  "alreadyBaidu": "Baidu credentials are already saved on this machine; empty boxes keep the current ones. Fill new BDUSS / STOKEN to update.",
   "unofficial": "Unofficial plugin, not affiliated with the site operator"
 }

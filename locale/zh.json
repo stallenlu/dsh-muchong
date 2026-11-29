@@ -9,5 +9,7 @@
   "baiduHow": "怎么获取百度凭据：① 浏览器登录 pan.baidu.com；② 按 F12 → Application（应用）→ Cookies → https://pan.baidu.com；③ 分别复制 BDUSS、STOKEN、BAIDUID 三项的值（只要值，不要 BDUSS= 前缀、不带引号），粘到下面三个框。",
   "capTitle": "能力",
   "diagTitle": "诊断",
+  "alreadyCookie": "本机已保存过 Cookie；输入框留空表示沿用现有配置。要更新请粘贴新值再点保存。",
+  "alreadyBaidu": "本机已保存过百度凭据；输入框留空表示沿用现有配置。要更新请填入新的 BDUSS / STOKEN 再点保存凭据。",
   "unofficial": "非官方插件，与站点运营方无关"
 }

@@ -51,6 +51,7 @@ window.__ModuleLoader__.load({
       saveBaidu: "保存凭据",
       clearBaidu: "清除凭据",
       baiduNeed: "BDUSS 和 STOKEN 都要填：从百度网盘 Cookie 里复制。",
+      alreadyBaidu: "本机已保存过百度凭据；输入框留空表示沿用现有配置。要更新请填入新的 BDUSS / STOKEN 再点保存凭据。",
       cookiePlaceholder: "粘贴浏览器里小木虫的整段 Cookie",
       save: "保存",
       clear: "清除",
@@ -78,6 +79,7 @@ window.__ModuleLoader__.load({
       unofficial: "非官方插件，与站点运营方无关",
       footer: "只作用于本人账号与本人求助帖；不刷应助、不回帖、不转金币。",
       needCookie: "请先导入 Cookie。",
+      alreadyCookie: "本机已保存过 Cookie；输入框留空表示沿用现有配置。要更新请粘贴新值再点保存。",
       unsaved: "已粘贴但还没保存：点一下「保存」才会生效。",
       saved: "已保存。",
       cleared: "已清除本机保存的 Cookie。",
@@ -101,6 +103,7 @@ window.__ModuleLoader__.load({
       saveBaidu: "Save credentials",
       clearBaidu: "Clear credentials",
       baiduNeed: "Both BDUSS and STOKEN are required: copy them from the Baidu Netdisk cookie.",
+      alreadyBaidu: "Baidu credentials are already saved on this machine; empty boxes keep the current ones. Fill new BDUSS / STOKEN to update.",
       cookiePlaceholder: "Paste the full muchong cookie from your browser",
       save: "Save",
       clear: "Clear",
@@ -128,6 +131,7 @@ window.__ModuleLoader__.load({
       unofficial: "Unofficial plugin, not affiliated with the site operator",
       footer: "Only your own account and your own request thread: no answer farming, no replies, no credit transfer.",
       needCookie: "Import the cookie first.",
+      alreadyCookie: "A cookie is already saved on this machine; leaving the box empty keeps the current one. Paste a new value to update.",
       unsaved: "Pasted but not saved yet: press Save.",
       saved: "Saved.",
       cleared: "The saved cookie has been removed.",
@@ -376,7 +380,11 @@ body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
 
       const saveCookie = async () => {
         if (!cookieText.trim()) {
-          setNotice({ kind: "bad", text: t.needCookie });
+          setNotice(
+            hasCookie
+              ? { kind: "ok", text: t.alreadyCookie }
+              : { kind: "bad", text: t.needCookie },
+          );
           return;
         }
         setBusy("cookie");
@@ -412,7 +420,11 @@ body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
           BAIDUID: ((baiduText && baiduText.BAIDUID) || "").trim(),
         };
         if (!body.BDUSS || !body.STOKEN) {
-          setNotice({ kind: "bad", text: t.baiduNeed });
+          setNotice(
+            s.baiduConfigured
+              ? { kind: "ok", text: t.alreadyBaidu }
+              : { kind: "bad", text: t.baiduNeed },
+          );
           return;
         }
         setBusy("baidu");

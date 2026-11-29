@@ -25,10 +25,26 @@ assert.ok(SRC.includes('开发者工具') || SRC.includes(' DevTools '), 'the pa
 
 // ── factory shape: a slots plugin whose main slot renders a component ────
 const h = (type, props, ...children) => ({ type, props: props || {}, children });
+let hookStates = {};
+let hookSetters = {};
+let hookInit = [];
+let hookCursor = 0;
+const resetHooks = (init) => {
+  hookStates = {};
+  hookSetters = {};
+  hookInit = init || [];
+  hookCursor = 0;
+};
 const reactStub = {
   createElement: h,
   Fragment: 'fragment',
-  useState: (v) => [typeof v === 'function' ? v() : v, () => {}],
+  useState: (v) => {
+    const i = hookCursor++;
+    if (!(i in hookStates)) hookStates[i] = i < hookInit.length ? hookInit[i] : (typeof v === 'function' ? v() : v);
+    const setter = (nv) => { hookStates[i] = typeof nv === 'function' ? nv(hookStates[i]) : nv; };
+    hookSetters[i] = setter;
+    return [hookStates[i], setter];
+  },
   useEffect: () => {},
   useCallback: (fn) => fn,
   useMemo: (fn) => fn(),
@@ -106,6 +122,37 @@ assert.ok(tree && typeof tree === 'object');
   }
   const save = flat.find((n) => n.type === 'button' && (n.children || []).includes('保存'));
   assert.equal(save.props.disabled, false, 'saving the cookie stays available');
+}
+
+// ── already-configured panel: an empty Save must explain, not mislead ────
+{
+  const configured = { fingerprint: '8c9b6a52', loggedIn: true, baiduConfigured: true, baiduFingerprint: '9d0d452', pollMinutes: 5, checkinEnabled: true };
+  const tree = main.component({});
+  resetHooks([configured]);
+  const panel = tree.type(tree.props);
+  const flat = [];
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    flat.push(node);
+    (node.children || []).forEach(walk);
+  };
+  walk(panel);
+  const saveCookieBtn = flat.find((n) => n.type === 'button' && (n.children || []).includes('保存'));
+  assert.ok(saveCookieBtn, 'the cookie Save button exists');
+  saveCookieBtn.props.onClick();
+  const noticeAfterCookie = hookStates[2];
+  assert.ok(noticeAfterCookie, 'clicking Save with an empty box still gives feedback');
+  assert.ok(!/请先导入/.test(noticeAfterCookie.text), 'an already-imported cookie must not be told to import first');
+  assert.ok(/已/.test(noticeAfterCookie.text), 'the feedback says a cookie is already saved');
+
+  const saveBaiduBtn = flat.find((n) => n.type === 'button' && (n.children || []).includes('保存凭据'));
+  assert.ok(saveBaiduBtn, 'the Baidu Save button exists');
+  saveBaiduBtn.props.onClick();
+  const noticeAfterBaidu = hookStates[2];
+  assert.ok(noticeAfterBaidu, 'clicking Save credentials with empty boxes still gives feedback');
+  assert.ok(!/BDUSS 和 STOKEN 都要填/.test(noticeAfterBaidu.text), 'configured Baidu credentials must not be told both values are missing');
+  assert.ok(/已/.test(noticeAfterBaidu.text), 'the feedback says credentials are already saved');
 }
 
 // ── every host token we reference must actually exist ────────────────────
