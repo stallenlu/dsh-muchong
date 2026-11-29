@@ -215,7 +215,7 @@ try {
     assert.equal(state.downloaded[0].aid, 'abc+1');
   }
 
-  // ── a netdisk answer: listed, but never downloaded or recorded ────────
+  // ── a netdisk answer without credentials: listed honestly, not faked ───
   // The literature board delivers through 网盘 links in the reply body, not
   // forum attachments. The plugin must surface the link and refuse to pretend a
   // file landed — writing it into the download ledger would break the close gate.
@@ -235,7 +235,7 @@ try {
       assert.equal(result.deliveries.length, 1);
       assert.equal(attachmentGets, beforeAtt, 'listing never fetches anything');
 
-      const down = await A.downloadAttachments(dir, { tid: TID, outDir }, { base });
+      const down = await A.downloadAttachments(dir, { tid: TID, outDir, credPath: join(dir, 'none.key') }, { base });
       assert.equal(down.status, 'link_only');
       assert.equal(down.files.length, 0, 'a netdisk link is not a downloaded file');
       assert.equal(down.deliveries[0].url, linkAnswer.url);
