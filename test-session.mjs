@@ -18,10 +18,12 @@ let hits = 0;
 let last = null;
 const server = createServer((req, res) => {
   hits += 1;
-  let body = '';
-  req.on('data', (c) => { body += c; });
+  const chunks = [];
+  req.on('data', (c) => { chunks.push(c); });
   req.on('end', () => {
-    last = { method: req.method, url: req.url, headers: req.headers, body };
+    const body = Buffer.concat(chunks);
+    const raw = body.toString('latin1');
+    last = { method: req.method, url: req.url, headers: req.headers, body: raw };
     if (req.url === '/ok') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(LOGGED_IN_PAGE);
@@ -118,8 +120,17 @@ try {
     assert.equal(page.status, 200);
     assert.equal(last.method, 'POST');
     assert.match(String(last.headers['content-type']), /^application\/x-www-form-urlencoded/);
-    assert.equal(last.body, 'formhash=abc123&subject=' + encodeURIComponent('求一篇文献') + '&message=' + encodeURIComponent('正文') + '&topicsubmit=yes', 'fields keep their form order');
-    assert.equal(last.headers.referer, base + '/f-158-1', 'the referer is rewritten onto the injected origin');
+    assert.equal(last.body, 'formhash=abc123&subject=' + '%C7%F3%D2%BB%C6%AA%CE%C4%CF%D7' + '&message=' + '%D5%FD%CE%C4' + '&topicsubmit=yes', 'fields keep their form order');
+
+    // Chinese form values must be percent-encoded in GBK: Discuz decodes the
+    // urlencoded body as GBK, so UTF-8 bytes show up as mojibake in the reply.
+    {
+      await S.formPost(dir, S.BASE + '/post', { base, fields: [['kamareason', '多谢应助']] });
+      const gbk = Uint8Array.from([0xb6, 0xe0, 0xd0, 0xbb, 0xd3, 0xa6, 0xd6, 0xfa]);
+      const expected = Array.from(gbk, (b) => '%' + b.toString(16).toUpperCase().padStart(2, '0')).join('');
+      assert.equal(last.body, 'kamareason=' + expected, 'Chinese fields are encoded as GBK bytes, not UTF-8');
+    }
+    assert.equal(last.headers.referer, undefined, 'a form post without referer sends none');
   }
   {
     const err = await catchErr(() => S.formPost(empty, S.BASE + '/post', { base, fields: [['a', '1']] }));

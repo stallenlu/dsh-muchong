@@ -77,9 +77,10 @@ let karmaRefuse = false;
 let noKarmaForm = false;
 
 const server = createServer((req, res) => {
-  let body = '';
-  req.on('data', (c) => { body += c; });
+  const chunks = [];
+  req.on('data', (c) => { chunks.push(c); });
   req.on('end', () => {
+    const rawBody = Buffer.concat(chunks).toString('latin1');
     const url = new URL(req.url, 'http://x');
     const send = (page) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page); };
     gets += 1;
@@ -87,7 +88,7 @@ const server = createServer((req, res) => {
     if (url.pathname === '/bbs/misc.php' && url.searchParams.get('action') === 'karma') {
       if (req.method === 'POST') {
         karmaPosts += 1;
-        postedBodies.push(body);
+        postedBodies.push(rawBody);
         return send(karmaRefuse ? AJAX_REFUSE : AJAX_OK);
       }
       karmaGets += 1;
@@ -116,7 +117,16 @@ try {
     assert.equal(result.ok, true, 'the rating is accepted: ' + result.message);
     assert.equal(result.status, 'scored');
     assert.equal(karmaPosts, 1, 'exactly one POST');
-    const fields = new URLSearchParams(postedBodies[0]);
+    // The body is GBK percent-encoded; decode bytes before URLSearchParams so
+    // a UTF-8 mojibake regression is caught here, not just on the live site.
+    const raw = postedBodies[0];
+    const bytes = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] === '%' && /^[0-9A-F]{2}$/.test(raw.slice(i + 1, i + 3))) {
+        bytes.push(parseInt(raw.slice(i + 1, i + 3), 16)); i += 2;
+      } else bytes.push(raw.charCodeAt(i));
+    }
+    const fields = new URLSearchParams(new TextDecoder('gbk').decode(Uint8Array.from(bytes)));
     assert.equal(fields.get('formhash'), 'fh-karma');
     assert.equal(fields.get('help_grade'), '5', 'the chosen star level is submitted');
     assert.equal(fields.get('score'), '5', 'the coin amount is submitted');
