@@ -10,6 +10,8 @@ import { join } from 'node:path';
 const N = await import('./lib/netdisk.mjs');
 
 const CREDS = { BDUSS: 'TESTBDUSS', STOKEN: 'TESTSTOKEN', BAIDUID: 'TESTBAIDUID:FG=1' };
+let shareFileName = '/LH/fixture.pdf';
+let injectedLookup = null;
 const FILE_BYTES = Buffer.from('%PDF-1.7 netdisk fixture!', 'latin1');
 const LINK = 'https://pan.baidu.com/s/1TOKEN123456789?pwd=d287';
 
@@ -50,7 +52,7 @@ const server = createServer((req, res) => {
       listCnt += 1;
       assert.ok(u.searchParams.get('shareid') === '48941188575');
       assert.ok(u.searchParams.get('uk') === '3684423742', 'list uses share_uk, not own uk');
-      return json(res, { errno: 0, list: [{ fs_id: '159360847598660', path: '/LH/fixture.pdf', size: String(FILE_BYTES.length), isdir: '0' }] });
+      return json(res, { errno: 0, list: [{ fs_id: '159360847598660', path: shareFileName, size: String(FILE_BYTES.length), isdir: '0' }] });
     }
     if (u.pathname === '/share/tplconfig') {
       assert.ok(u.searchParams.get('surl') === '1TOKEN123456789', 'tplconfig keeps leading 1');
@@ -109,6 +111,26 @@ try {
     const again = await N.downloadBaiduLink(dir, LINK, { credentials: CREDS, apiBase, outDir, chunkSize: 8 });
     assert.equal(again.status, 'already_downloaded');
     assert.equal(dlCnt, 4, 'zero extra dlink requests on repeat');
+  }
+  // ── friendly, dsh-scihub-style file name ────────────────────────────
+  {
+    const fields = { authors: 'Siyuan Wei, Jinliang Du', year: '2027', title: 'Carbon diffusion drives BCC/FCC interface migration' };
+    const expected = 'Wei (2027) Carbon diffusion drives BCC FCC interface migration.pdf';
+    assert.equal(N.friendlyFileName('1-s2.0-S1359645426010724-main.pdf', fields), expected);
+    assert.equal(N.friendlyFileName('plain-name.pdf', null), 'plain-name.pdf');
+
+    shareFileName = '/LH/1-s2.0-S1359645426010724-main.pdf';
+    injectedLookup = async (ref) => {
+      assert.equal(ref, 'S1359645426010724', 'lookup receives the PII extracted from the share name');
+      return { ok: true, fields };
+    };
+    try {
+      const dir = await mkdtemp(join(tmpdir(), 'nd-name-'));
+      const outDir = join(dir, 'out');
+      const r = await N.downloadBaiduLink(dir, LINK, { credentials: CREDS, apiBase, outDir, chunkSize: 8, lookup: injectedLookup });
+      assert.equal(r.status, 'downloaded', JSON.stringify(r));
+      assert.equal(r.files[0].name, expected, 'the landed file is named for humans');
+    } finally { shareFileName = '/LH/fixture.pdf'; injectedLookup = null; }
   }
   // ── missing credentials ─────────────────────────────────────────────
   {
