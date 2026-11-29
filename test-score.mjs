@@ -71,6 +71,28 @@ let gets = 0;
 let karmaPosts = 0;
 let karmaGets = 0;
 const postedBodies = [];
+function decodeGbkBody(raw) {
+  // GBK multi-byte percent sequences are decoded here; ASCII percent escapes
+  // stay literal so URLSearchParams can decode them itself (so %2B stays '+').
+  let out = '';
+  let i = 0;
+  while (i < raw.length) {
+    if (raw[i] === '%' && /^[0-9A-F]{2}$/.test(raw.slice(i + 1, i + 3))) {
+      const b = parseInt(raw.slice(i + 1, i + 3), 16);
+      if (b >= 0x80) {
+        const bytes = [];
+        while (i < raw.length && raw[i] === '%' && /^[0-9A-F]{2}$/.test(raw.slice(i + 1, i + 3))) {
+          const bb = parseInt(raw.slice(i + 1, i + 3), 16);
+          if (bb < 0x80) break;
+          bytes.push(bb); i += 3;
+        }
+        out += new TextDecoder('gbk').decode(Uint8Array.from(bytes));
+      } else { out += raw.slice(i, i + 3); i += 3; }
+    } else { out += raw[i]; i += 1; }
+  }
+  return out;
+}
+
 let threadAuthor = 'zhangsan';
 let withKarma = true;
 let karmaRefuse = false;
@@ -117,16 +139,7 @@ try {
     assert.equal(result.ok, true, 'the rating is accepted: ' + result.message);
     assert.equal(result.status, 'scored');
     assert.equal(karmaPosts, 1, 'exactly one POST');
-    // The body is GBK percent-encoded; decode bytes before URLSearchParams so
-    // a UTF-8 mojibake regression is caught here, not just on the live site.
-    const raw = postedBodies[0];
-    const bytes = [];
-    for (let i = 0; i < raw.length; i++) {
-      if (raw[i] === '%' && /^[0-9A-F]{2}$/.test(raw.slice(i + 1, i + 3))) {
-        bytes.push(parseInt(raw.slice(i + 1, i + 3), 16)); i += 2;
-      } else bytes.push(raw.charCodeAt(i));
-    }
-    const fields = new URLSearchParams(new TextDecoder('gbk').decode(Uint8Array.from(bytes)));
+    const fields = new URLSearchParams(decodeGbkBody(postedBodies[0]));
     assert.equal(fields.get('formhash'), 'fh-karma');
     assert.equal(fields.get('help_grade'), '5', 'the chosen star level is submitted');
     assert.equal(fields.get('score'), '5', 'the coin amount is submitted');

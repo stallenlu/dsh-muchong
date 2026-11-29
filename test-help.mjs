@@ -64,6 +64,28 @@ let gets = 0;
 let posts = 0;
 let threadGets = 0;
 const postedBodies = [];
+function decodeGbkBody(raw) {
+  // GBK multi-byte percent sequences are decoded here; ASCII percent escapes
+  // stay literal so URLSearchParams can decode them itself (so %2B stays '+').
+  let out = '';
+  let i = 0;
+  while (i < raw.length) {
+    if (raw[i] === '%' && /^[0-9A-F]{2}$/.test(raw.slice(i + 1, i + 3))) {
+      const b = parseInt(raw.slice(i + 1, i + 3), 16);
+      if (b >= 0x80) {
+        const bytes = [];
+        while (i < raw.length && raw[i] === '%' && /^[0-9A-F]{2}$/.test(raw.slice(i + 1, i + 3))) {
+          const bb = parseInt(raw.slice(i + 1, i + 3), 16);
+          if (bb < 0x80) break;
+          bytes.push(bb); i += 3;
+        }
+        out += new TextDecoder('gbk').decode(Uint8Array.from(bytes));
+      } else { out += raw.slice(i, i + 3); i += 3; }
+    } else { out += raw[i]; i += 1; }
+  }
+  return out;
+}
+
 const postedPaths = [];
 let mode = 'ok'; // ok | brokenForm | wrongBoard
 let resultPage = null; // an override for the post-submit page
@@ -84,9 +106,10 @@ function threadPage(author) {
 }
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  let body = '';
-  req.on('data', (c) => { body += c; });
+  const chunks = [];
+  req.on('data', (c) => { chunks.push(c); });
   req.on('end', () => {
+    const body = Buffer.concat(chunks).toString('latin1');
     const send = (page, type) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page); void type; };
     if (req.method === 'POST') {
       posts += 1;
@@ -202,7 +225,7 @@ try {
 
     const body = postedBodies[postedBodies.length - 1];
     assert.ok(body.includes('formhash=fh-post'), 'the page formhash is posted back');
-    const fields = new URLSearchParams(body);
+    const fields = new URLSearchParams(decodeGbkBody(body));
     assert.equal(fields.get('formhash'), 'fh-post');
     assert.ok(fields.get('subject').includes(TITLE), 'the title rides along');
     assert.ok((fields.get('message') || '').length >= BODY.length, 'the body rides along');
@@ -250,7 +273,7 @@ try {
     assert.equal(posts - before.posts, 1);
     assert.equal(xrefGets - before.xrefGets, 1, 'the DOI is looked up exactly once');
 
-    const fields = new URLSearchParams(postedBodies[postedBodies.length - 1]);
+    const fields = new URLSearchParams(decodeGbkBody(postedBodies[postedBodies.length - 1]));
     assert.equal(fields.get('newtypeid'), '369', 'a journal article is filed as 期刊论文');
     assert.equal(fields.get('info[1]'), 'Smith J, Li W', 'the authors come from the lookup');
     assert.equal(fields.get('info[2]'), 'Stability of perovskite solar cells: a review');
