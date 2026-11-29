@@ -54,12 +54,15 @@ const server = createServer((req, res) => {
     }
     if (u.pathname === '/share/tplconfig') {
       assert.ok(u.searchParams.get('surl') === '1TOKEN123456789', 'tplconfig keeps leading 1');
-      return json(res, { errno: 0, sign: 'SIGN', timestamp: '1795914321' });
+      // Real pan.baidu.com nests sign/timestamp under data (verified 2026-11-29).
+      return json(res, { errno: 0, data: { sign: 'SIGN', timestamp: 1795914321 }, show_msg: 'success' });
     }
     if (u.pathname === '/api/sharedownload') {
       assert.ok(body.includes('clienttype') === false, 'clienttype is a query param');
       assert.ok(u.searchParams.get('clienttype') === '0', 'sharedownload forces clienttype=0');
       assert.ok(body.includes('fid_list'), 'fid_list is posted');
+      assert.ok(u.searchParams.get('sign') === 'SIGN', 'sharedownload uses nested sign from data');
+      assert.ok(u.searchParams.get('timestamp') === '1795914321', 'sharedownload uses nested timestamp');
       return json(res, { errno: 0, list: [{ dlink: apiBase + '/dl' }] });
     }
     if (u.pathname === '/dl') {
