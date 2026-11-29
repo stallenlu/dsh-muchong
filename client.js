@@ -23,6 +23,7 @@ window.__ModuleLoader__.load({
     const API = {
       status: "/api/dsh-muchong/status",
       cookie: "/api/dsh-muchong/cookie",
+      baidu: "/api/dsh-muchong/baidu",
       diagnose: "/api/dsh-muchong/diagnose",
       settings: "/api/dsh-muchong/settings",
       checkin: "/api/dsh-muchong/checkin",
@@ -38,6 +39,18 @@ window.__ModuleLoader__.load({
       subtitle: "领取本人每日积分 · 发一条文献求助 · 应助到了自动下载并结帖",
       accountTitle: "账号",
       accountHint: "Cookie 只加密保存在本机，面板只能看到 8 位指纹，永远不会显示原文。",
+      cookieHow: "怎么获取小木虫 Cookie：① Chrome/Edge 登录 muchong.com；② 按 F12 打开开发者工具 → Network（网络）；③ 刷新页面，点任意一条 muchong.com 请求；④ 在 Headers（标头）里找到 Request Headers → Cookie，复制整行值，粘到下面。",
+      baiduTitle: "百度网盘登录",
+      baiduHint: "网盘应助要自动下载，需要百度登录凭据。三项都加密保存在本机，面板只显示指纹。",
+      baiduHow: "怎么获取百度凭据：① 浏览器登录 pan.baidu.com；② 按 F12 → Application（应用）→ Cookies → https://pan.baidu.com；③ 分别复制 BDUSS、STOKEN、BAIDUID 三项的值（只要值，不要 BDUSS= 前缀、不带引号），粘到下面三个框。",
+      badgeBaiduIn: "已配置百度凭据",
+      badgeBaiduOut: "未配置百度凭据",
+      bdussPlaceholder: "BDUSS 的值",
+      stokenPlaceholder: "STOKEN 的值",
+      baiduIdPlaceholder: "BAIDUID 的值（可留空）",
+      saveBaidu: "保存凭据",
+      clearBaidu: "清除凭据",
+      baiduNeed: "BDUSS 和 STOKEN 都要填：从百度网盘 Cookie 里复制。",
       cookiePlaceholder: "粘贴浏览器里小木虫的整段 Cookie",
       save: "保存",
       clear: "清除",
@@ -76,6 +89,18 @@ window.__ModuleLoader__.load({
       subtitle: "Claim your daily credit, post one literature request, then download and close it automatically",
       accountTitle: "Account",
       accountHint: "The cookie is encrypted on this machine. The panel only ever sees an 8-character fingerprint.",
+      cookieHow: "How to get the Muchong cookie: 1) Sign in to muchong.com in Chrome/Edge. 2) Press F12 for DevTools → Network. 3) Refresh and click any muchong.com request. 4) In Headers → Request Headers, find Cookie and copy its whole value below.",
+      baiduTitle: "Baidu Netdisk login",
+      baiduHint: "Auto-downloading netdisk answers needs Baidu credentials. All three values are encrypted locally; only a fingerprint is shown.",
+      baiduHow: "How to get Baidu credentials: 1) Sign in to pan.baidu.com. 2) Press F12 → Application → Cookies → https://pan.baidu.com. 3) Copy the values of BDUSS, STOKEN and BAIDUID (value only, no 'BDUSS=' prefix, no quotes) into the three boxes.",
+      badgeBaiduIn: "Baidu credentials set",
+      badgeBaiduOut: "No Baidu credentials",
+      bdussPlaceholder: "BDUSS value",
+      stokenPlaceholder: "STOKEN value",
+      baiduIdPlaceholder: "BAIDUID value (optional)",
+      saveBaidu: "Save credentials",
+      clearBaidu: "Clear credentials",
+      baiduNeed: "Both BDUSS and STOKEN are required: copy them from the Baidu Netdisk cookie.",
       cookiePlaceholder: "Paste the full muchong cookie from your browser",
       save: "Save",
       clear: "Clear",
@@ -326,6 +351,7 @@ body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
       const [diag, setDiag] = useState(null);
       const [poll, setPoll] = useState(5);
       const [checkinOn, setCheckinOn] = useState(true);
+      const [baiduText, setBaiduText] = useState({ BDUSS: "", STOKEN: "", BAIDUID: "" });
 
       const loadStatus = useCallback(
         async (live) => {
@@ -370,6 +396,42 @@ body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
         setBusy("cookie");
         try {
           const json = await call(API.cookie, { method: "DELETE" });
+          setNotice({ kind: "ok", text: json.message || t.cleared });
+          await loadStatus(false);
+        } catch (err) {
+          setNotice({ kind: "bad", text: err.message });
+        } finally {
+          setBusy("");
+        }
+      };
+
+      const saveBaidu = async () => {
+        const body = {
+          BDUSS: ((baiduText && baiduText.BDUSS) || "").trim(),
+          STOKEN: ((baiduText && baiduText.STOKEN) || "").trim(),
+          BAIDUID: ((baiduText && baiduText.BAIDUID) || "").trim(),
+        };
+        if (!body.BDUSS || !body.STOKEN) {
+          setNotice({ kind: "bad", text: t.baiduNeed });
+          return;
+        }
+        setBusy("baidu");
+        try {
+          const json = await call(API.baidu, { method: "POST", body: JSON.stringify(body) });
+          setBaiduText({ BDUSS: "", STOKEN: "", BAIDUID: "" });
+          setNotice({ kind: "ok", text: json.message || t.saved });
+          await loadStatus(false);
+        } catch (err) {
+          setNotice({ kind: "bad", text: err.message });
+        } finally {
+          setBusy("");
+        }
+      };
+
+      const clearBaidu = async () => {
+        setBusy("baidu");
+        try {
+          const json = await call(API.baidu, { method: "DELETE" });
           setNotice({ kind: "ok", text: json.message || t.cleared });
           await loadStatus(false);
         } catch (err) {
@@ -478,6 +540,7 @@ body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
               s.fingerprint ? h("span", { className: "dsm-hint" }, t.fingerprint + s.fingerprint) : null,
             ),
             h("p", { className: "dsm-hint" }, s.message || t.accountHint),
+            h("p", { className: "dsm-hint dsm-hint-bottom" }, t.cookieHow),
             h("input", {
               className: "dsm-input",
               type: "password",
@@ -498,6 +561,30 @@ body:not([data-ds-dark-theme]) .dsm-root { color-scheme: light; }
               ? h("p", { className: "dsm-hint dsm-mark-warn" }, t.unsaved)
               : null,
             h("p", { className: "dsm-hint dsm-hint-bottom" }, t.accountHint),
+          ),
+
+          /* ── 百度网盘 ─────────────────────────────────────────── */
+          h(
+            "section",
+            { className: "dsm-card" },
+            h("div", { className: "dsm-card-head" }, h("h3", { className: "dsm-card-title" }, t.baiduTitle)),
+            h(
+              "div",
+              { className: "dsm-row" },
+              h("span", { className: s.baiduConfigured ? "dsm-badge dsm-badge-ok" : "dsm-badge dsm-badge-warn" }, s.baiduConfigured ? t.badgeBaiduIn : t.badgeBaiduOut),
+              s.baiduFingerprint ? h("span", { className: "dsm-hint" }, t.fingerprint + s.baiduFingerprint) : null,
+            ),
+            h("p", { className: "dsm-hint" }, t.baiduHint),
+            h("p", { className: "dsm-hint dsm-hint-bottom" }, t.baiduHow),
+            h("input", { className: "dsm-input", type: "password", value: (baiduText && baiduText.BDUSS) || "", placeholder: t.bdussPlaceholder, autoComplete: "off", spellCheck: false, onChange: (e) => setBaiduText(Object.assign({}, baiduText, { BDUSS: e.target.value })) }),
+            h("input", { className: "dsm-input", type: "password", value: (baiduText && baiduText.STOKEN) || "", placeholder: t.stokenPlaceholder, autoComplete: "off", spellCheck: false, onChange: (e) => setBaiduText(Object.assign({}, baiduText, { STOKEN: e.target.value })) }),
+            h("input", { className: "dsm-input", type: "password", value: (baiduText && baiduText.BAIDUID) || "", placeholder: t.baiduIdPlaceholder, autoComplete: "off", spellCheck: false, onChange: (e) => setBaiduText(Object.assign({}, baiduText, { BAIDUID: e.target.value })) }),
+            h(
+              "div",
+              { className: "dsm-row" },
+              h("button", { className: "dsm-btn dsm-btn-primary", onClick: saveBaidu, disabled: busy === "baidu" }, t.saveBaidu),
+              h("button", { className: "dsm-btn", onClick: clearBaidu, disabled: busy === "baidu" }, t.clearBaidu),
+            ),
           ),
 
           /* ── 能力 ─────────────────────────────────────────────── */

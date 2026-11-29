@@ -70,7 +70,7 @@
 
 - **触发机制**：低频轮询（默认 5 分钟，封闭档位，沿用第 3 节）检查本人发布的求助帖回复；发现新应助内容即处理。
 - **实机修正（2026-11-27）**：文献版的实际交付形式**不是论坛附件**。版规【应助者必读】要求「应助者请将文献上传到公共网络空间，否则视为无效应助」，实测已应助帖的回复正文是「通过网盘分享的文件：xxx.pdf 链接: https://pan.baidu.com/s/... 提取码: xxxx」，扫 f-158 期刊论文分类前 6 条已应助帖 `aid=`／`mod=attachment` 一处都没有。因此 `muchong_download` 改为：有论坛附件就下载；只有网盘链接时返回 `link_only`，把 URL 与提取码原样列出，**不代下网盘**（网盘需要浏览器会话，常常还有验证码），也**不把链接写进下载台账**（写进去会让结帖门禁误以为「已下载」）。
-- **实机再修正（2026-11-29）**：用户明确要求插件代下网盘文件并提供本机 `bduss.key`（BDUSS/STOKEN/BAIDUID 三行，凭据不进聊天）。已实现 `lib/netdisk.mjs`：走 share/verify（提交提取码）→ share/list（拿 fs_id）→ tplconfig（sign/timestamp）→ api/sharedownload（clienttype=0 拿 dlink）→ 带 `Range` 的 1MB 串行分块下载（不带 Range 会 403 / error_code 31360）。`muchong_download` 在检测到百度网盘链接且凭据存在时自动代下并写台账（只有真正下载成功才写），凭据缺失则回退 `link_only` 并如实列出链接与提取码。该协议为非官方逆向，可能随站点变更失效，失效时如实报错、绝不伪造下载成功。
+- **实机再修正（2026-11-29）**：用户明确要求插件代下网盘文件。已实现 `lib/netdisk.mjs`：走 share/verify（提交提取码）→ share/list（拿 fs_id）→ tplconfig（sign/timestamp）→ api/sharedownload（clienttype=0 拿 dlink）→ 带 `Range` 的 1MB 串行分块下载（不带 Range 会 403 / error_code 31360）。`muchong_download` 在检测到百度网盘链接且凭据存在时自动代下并写台账（只有真正下载成功才写），凭据缺失则回退 `link_only` 并如实列出链接与提取码。下载文件按 dsh-scihub 风格命名（`{firstAuthor} ({year}) {title}.pdf`，从分享文件名提 PII → `lib/meta.mjs` 查 Crossref/OpenAlex，失败回退清洗后的原名）。凭据由面板「百度网盘登录」栏录入并 AES-256-GCM 加密写 `bduss.bin`，向后兼容读取早期明文 `bduss.key`；凭据不进聊天。该协议为非官方逆向，可能随站点变更失效，失效时如实报错、绝不伪造下载成功。
 - **结帖的实机结论（2026-11-28 更正）**：结帖入口**确实存在**——应助楼层带 `showkarma(fid,tid,pid,postkey)` 评分按钮，评分表单在 `misc.php?action=karma`（星级 1=★有帮助 / 3=★★★很有帮助 / 5=★★★★★最佳答案，金币 1~5，字段 formhash/score/help_grade/kamareason/karmasubmit）。早前 2026-11-27 的「not_supported」结论用错了对象（扫了无应助回复的帖，按钮不出现）与端点（扫 `action=rate`，真实是 `action=karma`），已作废。现由 `muchong_score_help` 实现：仅本人主题、楼层确有评分入口、星级合法才提交一次，同一楼层一行台账防重复，站点拒绝如实报错，**绝不用回帖代替结帖**。
 - **合规护栏（不可关闭）**：① 只监测本人发布的求助帖，不碰他人帖子；② 只获取应助者给本人帖子的内容；③ 只结束本人求助帖；④ 绝不自动应助他人、不回帖、不刷指数（A1）；⑤ 拿到应助内容才结帖，没拿到不结帖并提示。
 - **边界**：不做批量监测外部帖子；轮询频率受控，遵守封闭档位。
@@ -79,7 +79,7 @@
 ## 3. 约束
 
 - **协议合规**：只驱动用户本人账号、本人签到、本人求助帖；**发帖自动（见 2.2）、应助附件下载与结帖自动（见 2.3）**，均带强制合规护栏；不自动应助、不自动回帖。
-- **凭据安全**：Cookie 由用户在设置面板自行录入/导入，绝不进聊天；本机加密存储（node:crypto，密钥本机文件、权限收紧），不放可打包目录，不写日志。
+- **凭据安全**：Cookie 与百度网盘凭据（BDUSS/STOKEN/BAIDUID）均由用户在设置面板自行录入/导入，绝不进聊天；本机加密存储（node:crypto AES-256-GCM，密钥本机文件、权限收紧），分别写 `cookie.bin` / `bduss.bin`，不放可打包目录，不写日志。面板两种登录栏都带「怎么获取」步骤引导，服务端只回 8 位脱敏指纹。
 - **技术栈**：仿 dsh-scihub 的 bundle 形态——ESM .mjs、零第三方依赖、只用 node: builtins、cordis.patch.yml 用 `- insert: id muchong`；GBK 页面用 `TextDecoder('gbk')` 解码。
 - **请求频率**：只读状态低频轮询（默认 5 分钟，封闭档位），同时承担应助监测；自动发帖单次单条、带查重与频率限制、显式禁止批量；自动下载/结帖仅在本人帖子上触发、下载成功才执行。
 - **文档义务**：README 致谢参考的开源项目（toulanboy/scripts 的签到脚本、dsh-connect-workbuddy 的架构思路），标注非官方、版权归属与免责声明。

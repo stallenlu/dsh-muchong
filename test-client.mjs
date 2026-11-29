@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 const SRC = await readFile(new URL('./client.js', import.meta.url), 'utf8');
 
 // ── the four bridge endpoints the panel is allowed to talk to ────────────
-for (const path of ['/api/dsh-muchong/status', '/api/dsh-muchong/cookie', '/api/dsh-muchong/diagnose', '/api/dsh-muchong/settings']) {
+for (const path of ['/api/dsh-muchong/status', '/api/dsh-muchong/cookie', '/api/dsh-muchong/baidu', '/api/dsh-muchong/diagnose', '/api/dsh-muchong/settings']) {
   assert.ok(SRC.includes(path), 'client.js must reference ' + path);
 }
 
@@ -20,6 +20,8 @@ for (const jargon of ['formhash', 'aid=', 'creditsubmit']) {
 
 // ── the cookie field is masked ───────────────────────────────────────────
 assert.ok(SRC.includes('type: \'password\'') || SRC.includes('type: "password"'), 'the cookie input is type=password');
+assert.ok(SRC.includes('baiduTitle'), 'the panel has a Baidu credential card');
+assert.ok(SRC.includes('开发者工具') || SRC.includes(' DevTools '), 'the panel explains how to obtain credentials');
 
 // ── factory shape: a slots plugin whose main slot renders a component ────
 const h = (type, props, ...children) => ({ type, props: props || {}, children });

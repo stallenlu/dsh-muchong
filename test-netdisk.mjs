@@ -8,8 +8,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const N = await import('./lib/netdisk.mjs');
+const Store = await import('./lib/store.mjs');
 
 const CREDS = { BDUSS: 'TESTBDUSS', STOKEN: 'TESTSTOKEN', BAIDUID: 'TESTBAIDUID:FG=1' };
+
+// The encrypted store written by the panel wins over the legacy plaintext file.
+{
+  const d = await mkdtemp(join(tmpdir(), 'dsh-muchong-bdstore-'));
+  await Store.saveBaiduCredentials(d, CREDS);
+  assert.deepEqual(await N.loadBaiduCredentials(d), CREDS, 'bduss.bin is preferred');
+}
 let shareFileName = '/LH/fixture.pdf';
 let injectedLookup = null;
 const FILE_BYTES = Buffer.from('%PDF-1.7 netdisk fixture!', 'latin1');

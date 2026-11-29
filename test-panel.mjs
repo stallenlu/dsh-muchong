@@ -136,6 +136,33 @@ try {
     assert.ok(/Cookie/i.test(r.json.message), 'it tells the user to import a cookie first');
   }
 
+  // ── baidu credentials: encrypted store, fingerprint only ────────────────
+  {
+    const r = await call('POST', '/api/dsh-muchong/baidu', { BDUSS: 'TESTBDUSSVALUE', STOKEN: 'TESTSTOKENVALUE', BAIDUID: 'TESTBAIDUID:FG=1' });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ok, true);
+    assert.equal(typeof r.json.fingerprint, 'string');
+    assert.ok(!r.text.includes('TESTBDUSSVALUE'), 'BDUSS must never be echoed');
+    assert.ok(!r.text.includes('TESTSTOKENVALUE'), 'STOKEN must never be echoed');
+    assert.deepEqual(await Store.loadBaiduCredentials(dir), { BDUSS: 'TESTBDUSSVALUE', STOKEN: 'TESTSTOKENVALUE', BAIDUID: 'TESTBAIDUID:FG=1' });
+    const st = await call('GET', '/api/dsh-muchong/status');
+    assert.equal(st.json.baiduConfigured, true);
+    assert.equal(st.json.baiduFingerprint, r.json.fingerprint);
+  }
+  // ── empty credentials are refused ───────────────────────────────────────
+  {
+    const r = await call('POST', '/api/dsh-muchong/baidu', { BDUSS: '', STOKEN: 'x' });
+    assert.equal(r.status, 400);
+  }
+  // ── clear baidu credentials ─────────────────────────────────────────────
+  {
+    const r = await call('DELETE', '/api/dsh-muchong/baidu');
+    assert.equal(r.status, 200);
+    assert.equal(await Store.loadBaiduCredentials(dir), null);
+    const st = await call('GET', '/api/dsh-muchong/status');
+    assert.equal(st.json.baiduConfigured, false);
+  }
+
   // ── no-store on every answer ─────────────────────────────────────────
   {
     const r = await call('GET', '/api/dsh-muchong/ping');

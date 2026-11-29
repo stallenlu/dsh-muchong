@@ -1,8 +1,12 @@
 {
   "title": "小木虫互助",
   "subtitle": "领取本人每日积分 · 发一条文献求助 · 应助到了自动下载并结帖",
-  "accountTitle": "账号",
+  "accountTitle": "小木虫登录",
   "accountHint": "Cookie 只加密保存在本机，面板只能看到 8 位指纹，永远不会显示原文。",
+  "baiduTitle": "百度网盘登录",
+  "baiduHint": "网盘应助要自动下载，需要百度登录凭据。三项都加密保存在本机，面板只显示指纹。",
+  "cookieHow": "怎么获取小木虫 Cookie：① Chrome/Edge 登录 muchong.com；② 按 F12 打开开发者工具 → Network（网络）；③ 刷新页面，点任意一条 muchong.com 请求；④ 在 Headers（标头）里找到 Request Headers → Cookie，复制整行值，粘到下面。",
+  "baiduHow": "怎么获取百度凭据：① 浏览器登录 pan.baidu.com；② 按 F12 → Application（应用）→ Cookies → https://pan.baidu.com；③ 分别复制 BDUSS、STOKEN、BAIDUID 三项的值（只要值，不要 BDUSS= 前缀、不带引号），粘到下面三个框。",
   "capTitle": "能力",
   "diagTitle": "诊断",
   "unofficial": "非官方插件，与站点运营方无关"

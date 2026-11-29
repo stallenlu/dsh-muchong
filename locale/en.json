@@ -1,8 +1,12 @@
 {
   "title": "Muchong Helper",
   "subtitle": "Claim your daily credit, post one literature request, then download and close it automatically",
-  "accountTitle": "Account",
+  "accountTitle": "Muchong login",
   "accountHint": "The cookie is encrypted on this machine. The panel only ever sees an 8-character fingerprint.",
+  "baiduTitle": "Baidu Netdisk login",
+  "baiduHint": "Auto-downloading netdisk answers needs Baidu credentials. All three values are encrypted locally; only a fingerprint is shown.",
+  "cookieHow": "How to get the Muchong cookie: 1) Sign in to muchong.com in Chrome/Edge. 2) Press F12 for DevTools → Network. 3) Refresh and click any muchong.com request. 4) In Headers → Request Headers, find Cookie and copy its whole value below.",
+  "baiduHow": "How to get Baidu credentials: 1) Sign in to pan.baidu.com. 2) Press F12 → Application → Cookies → https://pan.baidu.com. 3) Copy the values of BDUSS, STOKEN and BAIDUID (value only, no 'BDUSS=' prefix, no quotes) into the three boxes.",
   "capTitle": "Capabilities",
   "diagTitle": "Diagnostics",
   "unofficial": "Unofficial plugin, not affiliated with the site operator"
