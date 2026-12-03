@@ -2,7 +2,7 @@
   "name": "dsh-muchong",
   "displayName": "DSH 小木虫互助",
   "description": "把本人的小木虫每日积分签到与文献求助闭环接进 DSH：签到、发布单条文献求助、应助附件自动下载、下载成功后结帖。只作用于本人账号与本人求助帖，护栏内建不可关闭。非官方项目。",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/stallenlu/dsh-muchong.git"
