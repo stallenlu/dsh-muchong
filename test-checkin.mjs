@@ -30,12 +30,18 @@ const CREDIT_FORM = '<form action="memcp.php?action=getcredit" method="post">'
 const NO_PRESELECT = '<html><body>' + UM
   + CREDIT_FORM.split(' checked="checked"').join('')
   + '<span>金币 128</span></body></html>';
+const HIDDEN_MODE = '<form action="memcp.php?action=getcredit" method="post">'
+  + '<input type="hidden" name="formhash" value="fh-abc">'
+  + '<input type="hidden" name="getmode" value="1">'
+  + '<input type="submit" name="creditsubmit" value="1"></form>';
+const HIDDEN_PAGE = '<html><body>' + UM + HIDDEN_MODE + '<span>金币 128</span></body></html>';
 const UNCLAIMED = '<html><body>' + UM + CREDIT_FORM + '<span>金币 128</span></body></html>';
 const CLAIMED = '<html><body>' + UM + '<span>已连续 3 天领取，金币 158</span></body></html>';
 
 let posts = 0;
 let claimedToday = false; // flips the fixture between "can claim" and "already claimed"
 let noPreselect = false; // serves the same form with no radio pre-selected
+let hiddenMode = false; // 2026-12 site: getmode is a hidden input
 let claimIgnored = false; // the POST returns the claimable page again
 const seen = [];
 const server = createServer((req, res) => {
@@ -46,7 +52,7 @@ const server = createServer((req, res) => {
     seen.push({ method: req.method, url: req.url, body, cookie: req.headers.cookie });
     const claimed = claimedToday || (req.method === 'POST' && body.includes('creditsubmit=1') && !claimIgnored);
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(claimed ? CLAIMED : noPreselect ? NO_PRESELECT : UNCLAIMED);
+    res.end(claimed ? CLAIMED : noPreselect ? NO_PRESELECT : hiddenMode ? HIDDEN_PAGE : UNCLAIMED);
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -166,6 +172,27 @@ try {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-nocookie-'));
     const st = await C.status(dir, { base });
     assert.equal(st.pendingHelp, 0);
+  }
+
+  // ── hidden getmode (site changed 2026-12): replay the page's own choice ──
+  {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-muchong-checkin-hidden-'));
+    await Store.saveCookie(dir, COOKIE);
+    hiddenMode = true;
+    const before = posts;
+    try {
+      const result = await C.checkin(dir, { base });
+      assert.equal(result.ok, true, 'a hidden getmode must be claimable');
+      assert.equal(result.status, 'checked_in');
+      const [read, claim] = seen.slice(before);
+      assert.equal(read.method, 'GET');
+      assert.equal(claim.method, 'POST');
+      assert.equal(claim.body, 'formhash=fh-abc&getmode=1&creditsubmit=1', 'the hidden mode replays verbatim');
+      assert.ok(!claim.body.includes('getmode=2'), 'the coin-costing option is never chosen');
+      assert.ok(!result.message.includes('预选'), 'no misleading preselection warning');
+    } finally {
+      hiddenMode = false;
+    }
   }
 
   // ── no pre-selected packet: refuse, and submit NOTHING ─────────────────

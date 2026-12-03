@@ -262,6 +262,18 @@ const CREDIT_REAL = `<html><body>
   assert.equal(f.found, false, 'and the form is not actionable');
   assert.ok(f.note.length > 0, 'the refusal explains itself');
 }
+{
+  // 2026-12 site change: getmode became a hidden input, no radio group. The
+  // page itself fixes the safe packet, so replaying it verbatim is safe.
+  const hidden = '<html><body><form method="post" action="memcp.php?action=getcredit">'
+    + '<input type="hidden" name="formhash" value="REALHASH">'
+    + '<input type="hidden" name="getmode" value="1">'
+    + '<input type="submit" name="creditsubmit" value="1"></form></body></html>';
+  const f = A.parseCreditForm(hidden);
+  assert.equal(f.found, true, 'a hidden getmode fixes the packet without a radio choice');
+  assert.deepEqual(f.fields.map((x) => x.name), ['formhash', 'getmode'], 'hidden fields keep page order');
+  assert.equal(f.mode, null, 'the plugin did not pick an option');
+}
 assert.equal(A.parseCreditForm('<html></html>').found, false);
 
 // ── the real page through the check-in state parser ─────────────────────────
